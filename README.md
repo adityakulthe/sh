@@ -184,34 +184,9 @@ The system includes 8 benchmark domains, each available in all three planning la
 
 **Legend:**
 - ✅ Fully working
-- ⚠️ Known issues (see [VALIDATION_AND_NEXT_STEPS.md](VALIDATION_AND_NEXT_STEPS.md))
+- ⚠️ Known issues (under investigation)
 
 Domain files are located in [`src/main/resources/repository/`](src/main/resources/repository/).
-
-## Testing
-
-### Test All Domains
-
-Run comprehensive tests across all domains and languages:
-
-```bash
-./test_all_domains.sh
-```
-
-### Test Specific Language
-
-```bash
-./test_all_hpdl.sh    # Test all HPDL domains
-./test_all_hddl.sh    # Test all HDDL domains
-./test_all_shop2.sh   # Test all SHOP2 domains
-```
-
-### Test Individual Domain
-
-```bash
-./test_parsers.sh basic        # Test basic domain in all languages
-./test_parsers.sh blocksworld  # Test blocksworld in all languages
-```
 
 ## Integration
 
@@ -339,8 +314,6 @@ See [`fetch_instructions`](fetch_instructions) tool for detailed instructions.
 - **deployment-shop2**: Parser error (under investigation)
 - **forall-hddl/shop2**: Parser errors (under investigation)
 - **cafeteria-shop2**: Plan length mismatch (generates 2 steps vs expected 7)
-
-See [`VALIDATION_AND_NEXT_STEPS.md`](VALIDATION_AND_NEXT_STEPS.md) for detailed status and fixes.
 
 ## How to Cite
 
