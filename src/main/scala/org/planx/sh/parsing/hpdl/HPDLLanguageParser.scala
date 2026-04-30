@@ -101,4 +101,3 @@ object HPDLLanguageParser extends PlanningLanguageParser with Logging {
   override def supportedFileExtensions: List[String] = List(".hpdl", ".pddl")
 }
 
-// Made with Bob

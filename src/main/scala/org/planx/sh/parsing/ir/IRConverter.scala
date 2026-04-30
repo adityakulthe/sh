@@ -233,4 +233,3 @@ object IRConverter {
   }
 }
 
-// Made with Bob

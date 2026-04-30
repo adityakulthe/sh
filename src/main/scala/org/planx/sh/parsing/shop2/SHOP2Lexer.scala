@@ -111,4 +111,3 @@ class SHOP2Lexer extends StdLexical with SHOP2Tokens {
       | chrExcept(EofCh) ~ comment)
 }
 
-// Made with Bob

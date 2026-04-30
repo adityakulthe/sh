@@ -421,4 +421,3 @@ object HDDLDomainParser extends HDDLDomainParser {
   def checkDomainFileSyntax(file: String) = checkDomainStringSyntax(fromFile(file).mkString)
 }
 
-// Made with Bob

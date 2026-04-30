@@ -130,4 +130,3 @@ trait HDDLParser extends StdTokenParsers with ImplicitConversions with Expressio
   lazy val number = accept("real", { case lexical.FloatLit(s) => s.toLowerCase } ) | accept("int", { case lexical.IntLit(s) => s.toLowerCase } )
 }
 
-// Made with Bob

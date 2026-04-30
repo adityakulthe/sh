@@ -123,4 +123,3 @@ object HDDLProblemParser extends HDDLProblemParser {
   def checkProblemFileSyntax(file: String) = checkProblemStringSyntax(fromFile(file).mkString)
 }
 
-// Made with Bob

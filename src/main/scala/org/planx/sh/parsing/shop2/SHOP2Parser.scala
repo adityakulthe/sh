@@ -141,4 +141,3 @@ trait SHOP2Parser extends StdTokenParsers with ImplicitConversions with Expressi
   lazy val number = accept("real", { case lexical.FloatLit(s) => s.toLowerCase } ) | accept("int", { case lexical.IntLit(s) => s.toLowerCase } )
 }
 
-// Made with Bob

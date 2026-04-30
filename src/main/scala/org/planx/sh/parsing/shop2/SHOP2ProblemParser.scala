@@ -95,4 +95,3 @@ object SHOP2ProblemParser extends SHOP2ProblemParser {
   def checkProblemFileSyntax(file: String) = checkProblemStringSyntax(fromFile(file).mkString)
 }
 
-// Made with Bob

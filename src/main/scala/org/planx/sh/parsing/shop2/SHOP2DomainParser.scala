@@ -382,4 +382,3 @@ object SHOP2DomainParser extends SHOP2DomainParser {
   def checkDomainFileSyntax(file: String) = checkDomainStringSyntax(fromFile(file).mkString)
 }
 
-// Made with Bob

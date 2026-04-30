@@ -115,4 +115,3 @@ trait PlanningLanguageParser {
   def supportedFileExtensions: List[String]
 }
 
-// Made with Bob

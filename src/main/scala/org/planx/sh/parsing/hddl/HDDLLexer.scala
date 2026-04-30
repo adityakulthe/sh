@@ -160,4 +160,3 @@ class HDDLLexer extends StdLexical with HDDLTokens {
       | chrExcept(EofCh) ~ comment)
 }
 
-// Made with Bob

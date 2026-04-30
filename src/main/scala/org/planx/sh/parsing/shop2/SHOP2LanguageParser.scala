@@ -101,4 +101,3 @@ object SHOP2LanguageParser extends PlanningLanguageParser with Logging {
   override def supportedFileExtensions: List[String] = List(".shop2", ".shop", ".lisp")
 }
 
-// Made with Bob
