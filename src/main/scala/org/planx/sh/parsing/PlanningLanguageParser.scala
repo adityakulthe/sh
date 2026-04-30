@@ -58,6 +58,13 @@ trait PlanningLanguageParser {
   def parseDomainFromInputStream(is: InputStream): Domain
   
   /**
+   * Parse a domain specification from an input stream (alias for parseDomainFromInputStream)
+   * @param is Input stream containing domain specification
+   * @return Domain object
+   */
+  def parseDomainFromStream(is: InputStream): Domain = parseDomainFromInputStream(is)
+  
+  /**
    * Parse a problem specification from a string
    * @param input Problem specification as string
    * @return Problem object
@@ -79,6 +86,13 @@ trait PlanningLanguageParser {
    * @return Problem object
    */
   def parseProblemFromInputStream(is: InputStream): Problem
+  
+  /**
+   * Parse a problem specification from an input stream (alias for parseProblemFromInputStream)
+   * @param is Input stream containing problem specification
+   * @return Problem object
+   */
+  def parseProblemFromStream(is: InputStream): Problem = parseProblemFromInputStream(is)
   
   /**
    * Validate domain syntax without full parsing

@@ -193,17 +193,36 @@ object PlanningServices {
    * @param language Optional language specification (HPDL, HDDL, SHOP2). If None, auto-detect from file.
    */
   def planWithGivenDomainAndProblemNamePrintPlans(domainName: String, problemName: String, numberOfPlans: Int = 1, language: Option[String] = None): Unit = {
-    val domainPath = Resources.getDomainPath(domainName)
-    val problemPath = Resources.getProblemPath(domainName, problemName)
-
+    // Detect language from domain name suffix (-hddl, -shop2, or default HPDL)
+    val (detectedLang, extension, baseDomainName) = if (domainName.endsWith("-hddl")) {
+      ("HDDL", ".hddl", domainName.stripSuffix("-hddl"))
+    } else if (domainName.endsWith("-shop2")) {
+      ("SHOP2", ".shop2", domainName.stripSuffix("-shop2"))
+    } else {
+      ("HPDL", ".hpdl", domainName)
+    }
+    
     val parser = language match {
       case Some(lang) => ParserFactory.getParser(lang)
-      case None => ParserFactory.getParserForFile(domainPath)
+      case None => ParserFactory.getParser(detectedLang)
     }
 
     val start_time = currentTime
-    val domain = parser.parseDomainFromFile(domainPath)
-    val problem = parser.parseProblemFromFile(problemPath)
+    
+    // Use InputStreams for resource loading (works with both file system and JAR)
+    // Domain file is named after the base domain name (e.g., deployment.hddl in deployment-hddl folder)
+    val domainStream = getClass.getResourceAsStream(s"/repository/$domainName/$baseDomainName$extension")
+    val problemStream = getClass.getResourceAsStream(s"/repository/$domainName/$problemName$extension")
+    
+    if (domainStream == null) {
+      throw new RuntimeException(s"Domain file not found: /repository/$domainName/$baseDomainName$extension")
+    }
+    if (problemStream == null) {
+      throw new RuntimeException(s"Problem file not found: /repository/$domainName/$problemName$extension")
+    }
+    
+    val domain = parser.parseDomainFromStream(domainStream)
+    val problem = parser.parseProblemFromStream(problemStream)
     Statistics.parsingTime = (currentTime - start_time)
     
     println(s"Using ${parser.languageName} parser")
