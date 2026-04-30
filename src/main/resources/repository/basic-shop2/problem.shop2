@@ -1,0 +1,12 @@
+; SHOP2 problem specification
+
+(defproblem exemplary-problem-shop2 basic-shop2
+  ; Initial state
+  (
+    (have kiwi)
+  )
+  ; Goal tasks
+  (
+    (swap banjo kiwi)
+  )
+)

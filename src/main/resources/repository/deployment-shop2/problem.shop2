@@ -1,0 +1,16 @@
+(defproblem exemplary-problem deployment
+  (
+    ; State - initial facts
+    (installed-require c0 p11)
+    (installed-provide c0 p02)
+    (installed-require c1 p21)
+    (installed-provide c1 p11)
+    (running-require c1 p02)
+    (installed-provide c2 p21)
+    (= (instance-number) 0)
+  )
+  ; Goal - task list
+  (
+    (run-configuration c1)
+  )
+)

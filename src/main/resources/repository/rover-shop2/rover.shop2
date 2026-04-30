@@ -1,0 +1,170 @@
+; This 'rover' domain deals with exploring a planet via multiple rovers.
+; The rovers navigate through various locations, collect rock and soil samples, and take pictures of target objects.
+; Getting rock or soil samples consists of navigating to the location of the data,
+; emptying the store of the rover, taking the sample, and navigating to a location from which the lander is visible,
+; and lastly, communicate the collected data to a lander.
+; Getting images consists of camera calibration, navigating to a location from which the target is visible,
+; capturing the image, and lastly, relaying the image to the lander by navigating to a location
+; from which the lander is visible and transmitting the image to it.
+; More information about the 'rover' domain can be found in:
+; Alnazer, E., Georgievski, I., and Aiello, M. On Bringing HTN Domains Closer to Reality - The Case of Satellite and Rover Domains. In International Conference on Automated Planning Systems (ICAPS) Workshop on Scheduling and Planning Applications (SPARK), 2022.
+; This domain is based on the 'rover' domain encoding provided in the JSHOP2 distribution.
+; Converted to SHOP2 format
+
+(defdomain rover (
+
+  ; Operators (actions)
+  (:operator (!navigate ?x ?y ?z)
+    ((canTraverse ?x ?y ?z) (available ?x) (at ?x ?y) (visible ?y ?z))
+    ((at ?x ?y))
+    ((at ?x ?z))
+  )
+
+  (:operator (!sample-soil ?x ?s ?p)
+    ((at ?x ?p) (atSoilSample ?p) (equippedForSoilAnalysis ?x) (storeOf ?s ?x) (empty ?s))
+    ((empty ?s) (atSoilSample ?p))
+    ((full ?s) (haveSoilAnalysis ?x ?p))
+  )
+
+  (:operator (!sample-rock ?x ?s ?p)
+    ((at ?x ?p) (atRockSample ?p) (equippedForRockAnalysis ?x) (storeOf ?s ?x) (empty ?s))
+    ((empty ?s) (atRockSample ?p))
+    ((full ?s) (haveRockAnalysis ?x ?p))
+  )
+
+  (:operator (!drop ?x ?y)
+    ((storeOf ?y ?x) (full ?y))
+    ((full ?y))
+    ((empty ?y))
+  )
+
+  (:operator (!calibrate ?r ?i ?t ?w)
+    ((equippedForImaging ?r) (calibrationTarget ?i ?t) (at ?r ?w) (visibleFrom ?t ?w) (onBoard ?i ?r))
+    ()
+    ((calibrated ?i ?r))
+  )
+
+  (:operator (!take-image ?r ?p ?o ?i ?m)
+    ((calibrated ?i ?r) (onBoard ?i ?r) (equippedForImaging ?r) (supports ?i ?m) (visibleFrom ?o ?p) (at ?r ?p))
+    ((calibrated ?i ?r))
+    ((haveImage ?r ?o ?m))
+  )
+
+  (:operator (!communicate-soil-data ?r ?l ?p ?x ?y)
+    ((at ?r ?x) (atLander ?l ?y) (haveSoilAnalysis ?r ?p) (visible ?x ?y) (available ?r) (channelFree ?l))
+    ((available ?r) (channelFree ?l))
+    ((channelFree ?l) (communicatedSoilData ?p) (available ?r))
+  )
+
+  (:operator (!communicate-rock-data ?r ?l ?p ?x ?y)
+    ((at ?r ?x) (atLander ?l ?y) (haveRockAnalysis ?r ?p) (visible ?x ?y) (available ?r) (channelFree ?l))
+    ((available ?r) (channelFree ?l))
+    ((channelFree ?l) (communicatedRockData ?p) (available ?r))
+  )
+
+  (:operator (!communicate-image-data ?r ?l ?o ?m ?x ?y)
+    ((at ?r ?x) (atLander ?l ?y) (haveImage ?r ?o ?m) (visible ?x ?y) (available ?r) (channelFree ?l))
+    ((available ?r) (channelFree ?l))
+    ((channelFree ?l) (communicatedImageData ?o ?m) (available ?r))
+  )
+
+  (:operator (!visit ?waypoint)
+    ((not (visited ?waypoint)))
+    ()
+    ((visited ?waypoint))
+  )
+
+  (:operator (!unvisit ?waypoint)
+    ((visited ?waypoint))
+    ((visited ?waypoint))
+    ()
+  )
+
+  ; Methods for empty-store
+  (:method (empty-store ?s ?rover)
+    store-already-empty
+    ((empty ?s))
+    ()
+  )
+
+  (:method (empty-store ?s ?rover)
+    one-way-to-empty
+    ()
+    ((!drop ?rover ?s))
+  )
+
+  ; Methods for navigate-mm
+  (:method (navigate-mm ?rover ?from ?to)
+    rover-already-there
+    ((at ?rover ?to))
+    ()
+  )
+
+  (:method (navigate-mm ?rover ?from ?to)
+    navigate-only-once
+    ((canTraverse ?rover ?from ?to))
+    ((!navigate ?rover ?from ?to))
+  )
+
+  (:method (navigate-mm ?rover ?from ?to)
+    navigate-recursively
+    ((waypoint ?mid) (canTraverse ?rover ?from ?mid) (not (visited ?mid)))
+    ((!navigate ?rover ?from ?mid) (!visit ?mid) (navigate-mm ?rover ?mid ?to) (!unvisit ?mid))
+  )
+
+  ; Methods for navigate-m
+  (:method (navigate-m ?rover ?to)
+    navigate-with-mm
+    ((at ?rover ?from))
+    ((!visit ?from) (navigate-mm ?rover ?from ?to) (!unvisit ?from))
+  )
+
+  ; Methods for send-soil-data
+  (:method (send-soil-data ?rover ?waypoint)
+    one-way-to-send-soil
+    ((lander ?l) (atLander ?l ?y) (visible ?x ?y))
+    ((navigate-m ?rover ?x) (!communicate-soil-data ?rover ?l ?waypoint ?x ?y))
+  )
+
+  ; Methods for get-soil-data
+  (:method (get-soil-data ?waypoint)
+    one-way-to-get-soil
+    ((rover ?rover) (storeOf ?s ?rover) (equippedForSoilAnalysis ?rover))
+    ((navigate-m ?rover ?waypoint) (empty-store ?s ?rover) (!sample-soil ?rover ?s ?waypoint) (send-soil-data ?rover ?waypoint))
+  )
+
+  ; Methods for send-rock-data
+  (:method (send-rock-data ?rover ?waypoint)
+    one-way-to-send-rock
+    ((lander ?l) (atLander ?l ?y) (visible ?x ?y))
+    ((navigate-m ?rover ?x) (!communicate-rock-data ?rover ?l ?waypoint ?x ?y))
+  )
+
+  ; Methods for get-rock-data
+  (:method (get-rock-data ?waypoint)
+    one-way-to-get-rock
+    ((rover ?rover) (equippedForRockAnalysis ?rover) (storeOf ?s ?rover))
+    ((navigate-m ?rover ?waypoint) (empty-store ?s ?rover) (!sample-rock ?rover ?s ?waypoint) (send-rock-data ?rover ?waypoint))
+  )
+
+  ; Methods for send-image-data
+  (:method (send-image-data ?rover ?objective ?mode)
+    one-way-to-send-image
+    ((lander ?l) (atLander ?l ?y) (visible ?x ?y))
+    ((navigate-m ?rover ?x) (!communicate-image-data ?rover ?l ?objective ?mode ?x ?y))
+  )
+
+  ; Methods for get-image-data
+  (:method (get-image-data ?objective ?mode)
+    one-way-to-get-image
+    ((equippedForImaging ?rover) (onBoard ?camera ?rover) (supports ?camera ?mode) (visibleFrom ?objective ?waypoint))
+    ((calibrate-m ?rover ?camera) (navigate-m ?rover ?waypoint) (!take-image ?rover ?waypoint ?objective ?camera ?mode) (send-image-data ?rover ?objective ?mode))
+  )
+
+  ; Methods for calibrate-m
+  (:method (calibrate-m ?rover ?camera)
+    one-way-to-calibrate
+    ((calibrationTarget ?camera ?objective) (visibleFrom ?objective ?waypoint))
+    ((navigate-m ?rover ?waypoint) (!calibrate ?rover ?camera ?objective ?waypoint))
+  )
+))

@@ -1,0 +1,344 @@
+; Components describe resources which provide and require different functionalities by means
+; of ports, and that may be in conflict with each other. These components are equipped with state machines that describe
+; declaratively how required and provided functionalities are enacted.
+; A component can be modelled as a grey box exposing relevant behaviour by means of internal states
+; and actions for changing the states during deployment.
+; Each state may activate provide and require ports.
+; A require port represents a functionality needed by a service to be in a given state
+; and must be bound to provide ports of other components.
+; Different states can activate different provide and require ports.
+; Detailed information about the domain design choices can be found in:
+; Georgievski, I., Nizamic, F., Lazovik, A., and Aiello, M. Cloud Ready Applications Composed via HTN Planning. In IEEE International Conference on Service Oriented Computing and Applications, pages 23–33, 2017.
+; Georgievski, I. HTN Planning Domain for Deployment of Cloud Applications. In 10th International Planning Competition: Planner and Domain Abstracts, pages 34–46, 2021.
+; Converted to HDDL format
+
+(define (domain deployment)
+ (:requirements :typing :negative-preconditions :universal-preconditions :numeric-fluents :conditional-effects :hierarchy)
+ (:types port instance component)
+ (:predicates
+     (type ?i - instance ?c - component)
+     (installed ?i - instance)
+     (running ?i - instance)
+     (active ?p - port)
+     (bound ?p - port ?i1 ?i2 - instance)
+     (installed-require ?c - component ?p - port)
+     (installed-provide ?c - component ?p - port)
+     (running-require ?c - component ?p - port)
+     (running-provide ?c - component ?p - port)
+ )
+
+ (:functions
+     (instance-number) - number
+ )
+
+ (:action createInstance
+     :parameters (?c - component)
+     :precondition ()
+      :effect (and (instance (instance-number))
+                   (type (instance-number) ?c)
+                   (increase (instance-number) 1))
+ )
+
+ (:action start
+     :parameters (?i - instance)
+	 :precondition (and (not (installed ?i)))
+	 :effect (and (installed ?i) (forall (?p - port)
+	                                     (when (and (installed-provide ?c ?p) (type ?i ?c))
+	                                              (active ?p)
+	                                     )
+	                             )
+	         )
+ )
+
+ (:action run
+     :parameters (?i - instance)
+     :precondition (and (not (running ?i)) (installed ?i))
+     :effect (and (running ?i) (forall (?p - port) (when (and (running-provide ?c ?p) (type ?i ?c)) (active ?p)))
+    	          (forall (?p - port) (when (and (installed-provide ?c ?p) (type ?i ?c))(not (active ?p))))
+    	     )
+ )
+
+ (:action stop
+     :parameters (?i - instance)
+     :precondition (and (running ?i) (not (bound ?p ?i ?i1)))
+     :effect (and (not (running ?i)))
+ )
+
+ (:action terminate
+     :parameters (?i - instance)
+     :precondition (and (installed ?i) (not (bound ?p ?i ?i1)))
+     :effect (and (not (installed ?i)))
+ )
+
+ (:action bind
+     :parameters (?p - port ?i1 ?i2 - instance)
+     :precondition ()
+     :effect (and (bound ?p ?i1 ?i2))
+ )
+
+ (:action unbind
+     :parameters (?p - port ?i1 ?i2 - instance)
+     :precondition()
+     :effect (not (bound ?p ?i1 ?i2))
+ )
+
+ (:task install
+     :parameters (?i - instance)
+ )
+
+ (:task activate
+     :parameters (?i - instance)
+ )
+
+ (:task makeRun
+     :parameters (?i - instance)
+ )
+
+ (:task activatePort
+     :parameters (?c - component ?p - port)
+ )
+
+ (:task deactivatePort
+     :parameters (?c - component ?i - instance)
+ )
+
+ (:task unbindPorts
+     :parameters (?i - instance)
+ )
+
+ (:task install-configuration
+     :parameters (?c - component)
+ )
+
+ (:task run-configuration
+     :parameters (?c - component)
+ )
+
+ (:method component-instance-is-not-installed
+     :parameters (?i - instance)
+     :task (install ?i)
+     :precondition (not (installed ?i))
+     :ordered-subtasks (and
+         (activate ?i)
+     )
+ )
+
+ (:method component-instance-is-already-installed-with-at-least-one-provide-port-bound
+     :parameters (?i - instance ?c - component ?p - port ?i1 - instance)
+     :task (install ?i)
+     :precondition (and (type ?i ?c) (installed ?i) (installed-provide ?c ?p) (bound ?p ?i1 ?i))
+     :ordered-subtasks (and
+         (install-configuration ?c)
+     )
+ )
+
+ (:method component-instance-already-installed-and-free
+     :parameters (?i - instance ?c - component)
+     :task (install ?i)
+     :precondition (and (type ?i ?c) (installed ?i) (forall (?p - port) (and (installed-provide ?c ?p) (not (bound ?p ?i1 ?i)))))
+     :ordered-subtasks ()
+ )
+
+ (:method port-is-active-and-bound
+     :parameters (?i - instance ?c - component)
+     :task (activate ?i)
+     :precondition (and (type ?i ?c) (forall (?p - port) (and (installed-require ?c ?p)
+                                                              (active ?p) (bound ?p ?i ?i1))
+                                      )
+                   )
+     :ordered-subtasks (and
+         (start ?i)
+     )
+ )
+
+ (:method port-is-active-and-unbound
+     :parameters (?i - instance ?c - component ?p - port ?i1 - instance ?c1 - component)
+     :task (activate ?i)
+     :precondition (and (installed-require ?c ?p) (active ?p) (type ?i ?c) (not (installed ?i)) (type ?i1 ?c1) (not (bound ?p ?i ?i1))
+                        (or (installed-provide ?c1 ?p) (running-provide ?c1 ?p))(or (installed ?i1) (running ?i1))
+                   )
+     :ordered-subtasks (and
+         (bind ?p ?i ?i1)
+         (activate ?i)
+     )
+ )
+
+ (:method require-port-inactive
+     :parameters (?i - instance ?c - component ?p - port)
+     :task (activate ?i)
+     :precondition (and (type ?i ?c) (installed-require ?c ?p) (not (active ?p)))
+     :ordered-subtasks (and
+         (activatePort ?c ?p)
+         (activate ?i)
+     )
+ )
+
+ (:method no-require-ports
+     :parameters (?i - instance)
+     :task (activate ?i)
+     :precondition ()
+     :ordered-subtasks (and
+         (start ?i)
+     )
+ )
+
+ (:method port-is-active-and-bound-run
+     :parameters (?i - instance ?c - component)
+     :task (makeRun ?i)
+     :precondition (and (type ?i ?c) (forall (?p - port) (and (running-require ?c ?p) (active ?p) (bound ?p ?i ?i1))))
+     :ordered-subtasks (and
+         (deactivatePort ?c ?i)
+     )
+ )
+
+ (:method port-is-active-and-unbound-run
+     :parameters (?i - instance ?c - component ?p - port ?i1 - instance ?c1 - component)
+     :task (makeRun ?i)
+     :precondition (and (type ?i ?c) (running-require ?c ?p) (active ?p) (installed ?i) (type ?i1 ?c1) (not (bound ?p ?i ?i1))
+                        (or (and (installed-provide ?c1 ?p) (installed ?i1)) (and (running-provide ?c1 ?p) (running ?i1)))
+                   )
+     :ordered-subtasks (and
+         (bind ?p ?i ?i1)
+         (makeRun ?i)
+     )
+ )
+
+ (:method require-port-inactive-run
+     :parameters (?i - instance ?c - component ?p - port)
+     :task (makeRun ?i)
+     :precondition (and (type ?i ?c) (running-require ?c ?p) (not (active ?p)))
+     :ordered-subtasks (and
+         (activatePort ?c ?p)
+         (makeRun ?i)
+     )
+ )
+
+ (:method there-are-no-require-ports
+     :parameters (?i - instance ?c - component)
+     :task (makeRun ?i)
+     :precondition (type ?i ?c)
+     :ordered-subtasks (and
+         (deactivatePort ?c ?i)
+     )
+ )
+
+ (:method port-is-inactive-and-there-is-provide-port-in-active-state-of-some-component
+     :parameters (?c - component ?p - port ?c1 - component)
+     :task (activatePort ?c ?p)
+     :precondition (and (installed-provide ?c1 ?p) (not (= ?c ?c1)))
+     :ordered-subtasks (and
+         (install-configuration ?c1)
+     )
+ )
+
+ (:method port-is-inactive-and-there-is-provide-port-in-running-state-of-some-component
+     :parameters (?c - component ?p - port ?c1 - component)
+     :task (activatePort ?c ?p)
+     :precondition (and (running-provide ?c1 ?p))
+     :ordered-subtasks (and
+         (run-configuration ?c1)
+     )
+ )
+
+ (:method there-is-bound-port-but-needed-for-running
+     :parameters (?c - component ?i - instance ?p - port ?i1 - instance)
+     :task (deactivatePort ?c ?i)
+     :precondition (and (type ?i ?c) (installed-provide ?c ?p) (bound ?p ?i1 ?i) (installed ?i) (running-provide ?c ?p))
+     :ordered-subtasks (and
+         (run ?i)
+         (unbindPorts ?i)
+     )
+ )
+
+ (:method installed-provide-port-is-free
+     :parameters (?c - component ?i - instance ?p - port ?i1 - instance)
+     :task (deactivatePort ?c ?i)
+     :precondition (and (installed-provide ?c ?p) (type ?i ?c) (not (bound ?p ?i1 ?i)) (installed ?i))
+     :ordered-subtasks (and
+         (run ?i)
+         (unbindPorts ?i)
+     )
+ )
+
+ (:method installed-provide-port-is-bound
+     :parameters (?c - component ?i - instance ?p - port ?i1 - instance)
+     :task (deactivatePort ?c ?i)
+     :precondition (and (installed-provide ?c ?p) (type ?i ?c) (bound ?p ?i1 ?i) (installed ?i))
+     :ordered-subtasks (and
+         (run-configuration ?c)
+     )
+ )
+
+ (:method free-to-run
+     :parameters (?c - component ?i - instance)
+     :task (deactivatePort ?c ?i)
+     :precondition ()
+     :ordered-subtasks (and
+         (run ?i)
+         (unbindPorts ?i)
+     )
+ )
+
+ (:method there-is-bound-port-but-needed-for-running-unbind
+     :parameters (?i - instance ?c - component ?p - port ?i1 - instance)
+     :task (unbindPorts ?i)
+     :precondition (and (type ?i ?c) (installed-require ?c ?p) (bound ?p ?i ?i1) (running-require ?c ?p))
+     :ordered-subtasks ()
+ )
+
+ (:method there-is-bound-port-unbind
+     :parameters (?i - instance ?c - component ?p - port ?i1 - instance)
+     :task (unbindPorts ?i)
+     :precondition (and (type ?i ?c) (installed-require ?c ?p) (bound ?p ?i ?i1))
+     :ordered-subtasks (and
+         (unbind ?p ?i ?i1)
+         (unbindPorts ?i)
+     )
+ )
+
+ (:method do-nothing
+     :parameters (?i - instance)
+     :task (unbindPorts ?i)
+     :precondition ()
+     :ordered-subtasks ()
+ )
+
+ (:method there-is-free-component-instance
+     :parameters (?c - component ?i - instance)
+     :task (install-configuration ?c)
+     :precondition (and (type ?i ?c) (not (installed ?i)) (not (running ?i)))
+     :ordered-subtasks (and
+         (install ?i)
+     )
+ )
+
+ (:method no-free-instance
+     :parameters (?c - component)
+     :task (install-configuration ?c)
+     :precondition ()
+     :ordered-subtasks (and
+         (createInstance ?c)
+         (install-configuration ?c)
+     )
+ )
+
+ (:method there-is-free-component-instance-run
+     :parameters (?c - component ?i - instance)
+     :task (run-configuration ?c)
+     :precondition (and (type ?i ?c) (not (installed ?i)) (not (running ?i)))
+     :ordered-subtasks (and
+         (install ?i)
+         (makeRun ?i)
+     )
+ )
+
+ (:method no-free-instance-run
+     :parameters (?c - component)
+     :task (run-configuration ?c)
+     :precondition ()
+     :ordered-subtasks (and
+         (createInstance ?c)
+         (run-configuration ?c)
+     )
+ )
+)

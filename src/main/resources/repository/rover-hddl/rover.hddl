@@ -1,0 +1,273 @@
+; This 'rover' domain deals with exploring a planet via multiple rovers.
+; The rovers navigate through various locations, collect rock and soil samples, and take pictures of target objects.
+; Getting rock or soil samples consists of navigating to the location of the data,
+; emptying the store of the rover, taking the sample, and navigating to a location from which the lander is visible,
+; and lastly, communicate the collected data to a lander.
+; Getting images consists of camera calibration, navigating to a location from which the target is visible,
+; capturing the image, and lastly, relaying the image to the lander by navigating to a location
+; from which the lander is visible and transmitting the image to it.
+; More information about the 'rover' domain can be found in:
+; Alnazer, E., Georgievski, I., and Aiello, M. On Bringing HTN Domains Closer to Reality - The Case of Satellite and Rover Domains. In International Conference on Automated Planning Systems (ICAPS) Workshop on Scheduling and Planning Applications (SPARK), 2022.
+; This domain is based on the 'rover' domain encoding provided in the JSHOP2 distribution.
+; Converted to HDDL format
+
+(define (domain rover)
+ (:requirements :strips :typing :hierarchy)
+ (:types rover waypoint store lander objective camera mode)
+ (:predicates
+     (canTraverse ?x ?y ?z)
+     (available ?x)
+     (at ?x ?y)
+     (visible ?x ?y)
+     (atSoilSample ?p)
+     (equippedForSoilAnalysis ?x)
+	 (storeOf ?s ?x)
+     (empty ?s)
+     (haveSoilAnalysis ?x ?p)
+     (full ?s)
+     (atRockSample ?p)
+	 (equippedForRockAnalysis ?x)
+	 (haveRockAnalysis ?x ?p)
+     (equippedForImaging ?r)
+     (calibrationTarget ?i ?t)
+     (visibleFrom ?t ?w)
+	 (onBoard ?i ?r)
+	 (supports ?i ?m)
+	 (haveImage ?r ?o ?m)
+	 (calibrated ?i ?r)
+	 (atLander ?l ?y)
+	 (channelFree ?l)
+	 (communicatedSoilData ?p)
+	 (communicatedRockData ?p)
+	 (communicatedImageData ?o ?m)
+     (visited ?waypoint)
+ )
+
+ (:action navigate
+     :parameters (?x - rover ?y ?z - waypoint)
+     :precondition (and (canTraverse ?x ?y ?z) (available ?x)
+	 				    (at ?x ?y) (visible ?y ?z))
+     :effect (and (not (at ?x ?y)) (at ?x ?z))
+ )
+ (:action sample-soil
+     :parameters (?x - rover ?s - store ?p - waypoint)
+     :precondition (and (at ?x ?p) (atSoilSample ?p) (equippedForSoilAnalysis ?x)
+                        (storeOf ?s ?x) (empty ?s))
+     :effect (and (not (empty ?s)) (not (atSoilSample ?p))
+                  (full ?s) (haveSoilAnalysis ?x ?p))
+ )
+ (:action sample-rock
+     :parameters (?x - rover ?s - store ?p - waypoint)
+     :precondition (and (at ?x ?p) (atRockSample ?p) (equippedForRockAnalysis ?x)
+                        (storeOf ?s ?x) (empty ?s))
+     :effect (and (not (empty ?s)) (not (atRockSample ?p))
+                  (full ?s) (haveRockAnalysis ?x ?p))
+ )
+ (:action drop
+     :parameters (?x - rover ?y - store)
+     :precondition (and (storeOf ?y ?x) (full ?y))
+     :effect (and (not (full ?y)) (empty ?y))
+ )
+ (:action calibrate
+     :parameters (?r - rover ?i - camera ?t - objective ?w - waypoint)
+     :precondition (and (equippedForImaging ?r) (calibrationTarget ?i ?t)
+                        (at ?r ?w) (visibleFrom ?t ?w) (onBoard ?i ?r))
+     :effect (calibrated ?i ?r)
+ )
+ (:action take-image
+     :parameters (?r - rover ?p - waypoint ?o - objective ?i - camera ?m - mode)
+     :precondition (and (calibrated ?i ?r) (onBoard ?i ?r) (equippedForImaging ?r) (supports ?i ?m)
+                        (visibleFrom ?o ?p) (at ?r ?p))
+     :effect (and (not (calibrated ?i ?r)) (haveImage ?r ?o ?m))
+ )
+ (:action communicate-soil-data
+     :parameters (?r - rover ?l - lander ?p ?x ?y - waypoint)
+     :precondition (and (at ?r ?x) (atLander ?l ?y) (haveSoilAnalysis ?r ?p)
+	                    (visible ?x ?y) (available ?r) (channelFree ?l))
+     :effect (and (not (available ?r)) (not (channelFree ?l))
+                  (channelFree ?l) (communicatedSoilData ?p) (available ?r))
+ )
+ (:action communicate-rock-data
+     :parameters (?r - rover ?l - lander ?p ?x ?y - waypoint)
+     :precondition (and (at ?r ?x) (atLander ?l ?y) (haveRockAnalysis ?r ?p)
+	                    (visible ?x ?y) (available ?r) (channelFree ?l))
+     :effect (and (not (available ?r)) (not (channelFree ?l))
+                  (channelFree ?l) (communicatedRockData ?p) (available ?r))
+ )
+ (:action communicate-image-data
+     :parameters (?r - rover ?l - lander ?o - objective ?m - mode ?x ?y - waypoint)
+     :precondition (and (at ?r ?x) (atLander ?l ?y) (haveImage ?r ?o ?m)
+                        (visible ?x ?y) (available ?r) (channelFree ?l))
+     :effect (and (not (available ?r)) (not (channelFree ?l))
+                  (channelFree ?l) (communicatedImageData ?o ?m) (available ?r))
+ )
+ (:action visit
+     :parameters (?waypoint - waypoint)
+     :precondition (not (visited ?waypoint))
+     :effect (visited ?waypoint)
+ )
+ (:action unvisit
+     :parameters (?waypoint - waypoint)
+     :precondition (visited ?waypoint)
+     :effect (not (visited ?waypoint))
+ )
+
+ (:task empty-store
+     :parameters (?s - store ?rover - rover)
+ )
+ (:task navigate-mm
+     :parameters (?rover - rover ?from - waypoint ?to - waypoint)
+ )
+ (:task navigate-m
+     :parameters (?rover - rover ?to - waypoint)
+ )
+ (:task send-soil-data
+     :parameters (?rover - rover ?waypoint - waypoint)
+ )
+ (:task get-soil-data
+     :parameters (?waypoint - waypoint)
+ )
+ (:task send-rock-data
+     :parameters (?rover - rover ?waypoint - waypoint)
+ )
+ (:task get-rock-data
+     :parameters (?waypoint - waypoint)
+ )
+ (:task send-image-data
+     :parameters (?rover - rover ?objective - objective ?mode - mode)
+ )
+ (:task get-image-data
+     :parameters (?objective - objective ?mode - mode)
+ )
+ (:task calibrate-m
+     :parameters (?rover - rover ?camera - camera)
+ )
+
+ (:method store-already-empty
+     :parameters (?s - store ?rover - rover)
+     :task (empty-store ?s ?rover)
+     :precondition (empty ?s)
+     :ordered-subtasks ()
+ )
+ (:method one-way-to-empty
+     :parameters (?s - store ?rover - rover)
+     :task (empty-store ?s ?rover)
+     :precondition ()
+     :ordered-subtasks (and
+         (drop ?rover ?s)
+     )
+ )
+
+ (:method rover-already-there
+     :parameters (?rover - rover ?from - waypoint ?to - waypoint)
+     :task (navigate-mm ?rover ?from ?to)
+     :precondition (at ?rover ?to)
+     :ordered-subtasks ()
+ )
+ (:method navigate-only-once
+     :parameters (?rover - rover ?from - waypoint ?to - waypoint)
+     :task (navigate-mm ?rover ?from ?to)
+     :precondition (canTraverse ?rover ?from ?to)
+     :ordered-subtasks (and
+         (navigate ?rover ?from ?to)
+     )
+ )
+ (:method navigate-recursively
+     :parameters (?rover - rover ?from - waypoint ?to - waypoint ?mid - waypoint)
+     :task (navigate-mm ?rover ?from ?to)
+     :precondition (and (canTraverse ?rover ?from ?mid) (not (visited ?mid)))
+     :ordered-subtasks (and
+         (navigate ?rover ?from ?mid)
+         (visit ?mid)
+         (navigate-mm ?rover ?mid ?to)
+         (unvisit ?mid)
+     )
+ )
+
+ (:method navigate-with-mm
+     :parameters (?rover - rover ?to - waypoint ?from - waypoint)
+     :task (navigate-m ?rover ?to)
+     :precondition (at ?rover ?from)
+     :ordered-subtasks (and
+         (visit ?from)
+         (navigate-mm ?rover ?from ?to)
+         (unvisit ?from)
+     )
+ )
+
+ (:method one-way-to-send-soil
+     :parameters (?rover - rover ?waypoint - waypoint ?l - lander ?y - waypoint ?x - waypoint)
+     :task (send-soil-data ?rover ?waypoint)
+     :precondition (and (atLander ?l ?y) (visible ?x ?y))
+     :ordered-subtasks (and
+         (navigate-m ?rover ?x)
+         (communicate-soil-data ?rover ?l ?waypoint ?x ?y)
+     )
+ )
+
+ (:method one-way-to-get-soil
+     :parameters (?waypoint - waypoint ?rover - rover ?s - store)
+     :task (get-soil-data ?waypoint)
+     :precondition (and (storeOf ?s ?rover) (equippedForSoilAnalysis ?rover))
+     :ordered-subtasks (and
+         (navigate-m ?rover ?waypoint)
+         (empty-store ?s ?rover)
+         (sample-soil ?rover ?s ?waypoint)
+         (send-soil-data ?rover ?waypoint)
+     )
+ )
+
+ (:method one-way-to-send-rock
+     :parameters (?rover - rover ?waypoint - waypoint ?l - lander ?y - waypoint ?x - waypoint)
+     :task (send-rock-data ?rover ?waypoint)
+     :precondition (and (atLander ?l ?y) (visible ?x ?y))
+     :ordered-subtasks (and
+         (navigate-m ?rover ?x)
+         (communicate-rock-data ?rover ?l ?waypoint ?x ?y)
+     )
+ )
+
+ (:method one-way-to-get-rock
+     :parameters (?waypoint - waypoint ?rover - rover ?s - store)
+     :task (get-rock-data ?waypoint)
+     :precondition (and (equippedForRockAnalysis ?rover) (storeOf ?s ?rover))
+     :ordered-subtasks (and
+         (navigate-m ?rover ?waypoint)
+         (empty-store ?s ?rover)
+         (sample-rock ?rover ?s ?waypoint)
+         (send-rock-data ?rover ?waypoint)
+     )
+ )
+
+ (:method one-way-to-send-image
+     :parameters (?rover - rover ?objective - objective ?mode - mode ?l - lander ?y - waypoint ?x - waypoint)
+     :task (send-image-data ?rover ?objective ?mode)
+     :precondition (and (atLander ?l ?y) (visible ?x ?y))
+     :ordered-subtasks (and
+         (navigate-m ?rover ?x)
+         (communicate-image-data ?rover ?l ?objective ?mode ?x ?y)
+     )
+ )
+
+ (:method one-way-to-get-image
+     :parameters (?objective - objective ?mode - mode ?rover - rover ?camera - camera ?waypoint - waypoint)
+     :task (get-image-data ?objective ?mode)
+     :precondition (and (equippedForImaging ?rover) (onBoard ?camera ?rover) (supports ?camera ?mode) (visibleFrom ?objective ?waypoint))
+     :ordered-subtasks (and
+         (calibrate-m ?rover ?camera)
+         (navigate-m ?rover ?waypoint)
+         (take-image ?rover ?waypoint ?objective ?camera ?mode)
+         (send-image-data ?rover ?objective ?mode)
+     )
+ )
+
+ (:method one-way-to-calibrate
+     :parameters (?rover - rover ?camera - camera ?objective - objective ?waypoint - waypoint)
+     :task (calibrate-m ?rover ?camera)
+     :precondition (and (calibrationTarget ?camera ?objective) (visibleFrom ?objective ?waypoint))
+     :ordered-subtasks (and
+         (navigate-m ?rover ?waypoint)
+         (calibrate ?rover ?camera ?objective ?waypoint)
+     )
+ )
+)

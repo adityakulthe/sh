@@ -1,5 +1,6 @@
 package org.planx.sh.services
 
+import org.planx.sh.parsing.ParserFactory
 import org.planx.sh.parsing.hpdl.{HPDLDomainParser, HPDLProblemParser}
 import org.planx.sh.problem.Domain
 import org.planx.sh.solution.Plan
@@ -11,9 +12,21 @@ import compat.Platform._
 import scala.collection.mutable.ListBuffer
 
 object PlanningServices {
-  def planWithProvidedProblemInString(problemToBeSolved: String, numberOfPlans: Int = 1): String = {
-    val problem = HPDLProblemParser.processProblemStringToObject(problemToBeSolved)
-    val domain = HPDLDomainParser.processDomainFileToObject(Resources.getDomainPath(problem.domainName))
+  
+  /**
+   * Plan with provided problem string, auto-detecting language or using specified language
+   * @param problemToBeSolved Problem specification as string
+   * @param numberOfPlans Number of plans to generate
+   * @param language Optional language specification (HPDL, HDDL, SHOP2). If None, auto-detect.
+   */
+  def planWithProvidedProblemInString(problemToBeSolved: String, numberOfPlans: Int = 1, language: Option[String] = None): String = {
+    val parser = language match {
+      case Some(lang) => ParserFactory.getParser(lang)
+      case None => ParserFactory.getParserForContent(problemToBeSolved)
+    }
+    
+    val problem = parser.parseProblemFromString(problemToBeSolved)
+    val domain = parser.parseDomainFromFile(Resources.getDomainPath(problem.domainName))
     val state = problem.state
     val goal = domain.preprocessGoalTaskList(problem.goalTaskList)
 
@@ -25,9 +38,20 @@ object PlanningServices {
     result
   }
 
-  def storeProvidedDomainAndProblemInString(domainToBeSolved: String, problemToBeSolved: String): String = {
-    val problem = HPDLProblemParser.processProblemStringToObject(problemToBeSolved)
-    val domain = HPDLDomainParser.processDomainStringToObject(domainToBeSolved)
+  /**
+   * Store provided domain and problem strings, auto-detecting language or using specified language
+   * @param domainToBeSolved Domain specification as string
+   * @param problemToBeSolved Problem specification as string
+   * @param language Optional language specification (HPDL, HDDL, SHOP2). If None, auto-detect.
+   */
+  def storeProvidedDomainAndProblemInString(domainToBeSolved: String, problemToBeSolved: String, language: Option[String] = None): String = {
+    val parser = language match {
+      case Some(lang) => ParserFactory.getParser(lang)
+      case None => ParserFactory.getParserForContent(domainToBeSolved)
+    }
+    
+    val problem = parser.parseProblemFromString(problemToBeSolved)
+    val domain = parser.parseDomainFromString(domainToBeSolved)
     var result = ""
     if (ResourceStorer.storeDomainFileInRepository(domain.name, domainToBeSolved)) {
       if (ResourceStorer.storeProblemFileInRepository(domain.name, problem.name, problemToBeSolved)) {
@@ -41,9 +65,21 @@ object PlanningServices {
     result
   }
 
-  def planWithProvidedDomainAndProblemInString(domainToBeSolved: String, problemToBeSolved: String, numberOfPlans: Int = 1): String = {
-    val problem = HPDLProblemParser.processProblemStringToObject(problemToBeSolved)
-    val domain = HPDLDomainParser.processDomainStringToObject(domainToBeSolved)
+  /**
+   * Plan with provided domain and problem strings, auto-detecting language or using specified language
+   * @param domainToBeSolved Domain specification as string
+   * @param problemToBeSolved Problem specification as string
+   * @param numberOfPlans Number of plans to generate
+   * @param language Optional language specification (HPDL, HDDL, SHOP2). If None, auto-detect.
+   */
+  def planWithProvidedDomainAndProblemInString(domainToBeSolved: String, problemToBeSolved: String, numberOfPlans: Int = 1, language: Option[String] = None): String = {
+    val parser = language match {
+      case Some(lang) => ParserFactory.getParser(lang)
+      case None => ParserFactory.getParserForContent(domainToBeSolved)
+    }
+    
+    val problem = parser.parseProblemFromString(problemToBeSolved)
+    val domain = parser.parseDomainFromString(domainToBeSolved)
     val state = problem.state
     val goal = domain.preprocessGoalTaskList(problem.goalTaskList)
 
@@ -55,27 +91,68 @@ object PlanningServices {
     result
   }
 
-  def checkProvidedProblemInString(problemToBeChecked: String): String = {
+  /**
+   * Check provided problem string syntax, auto-detecting language or using specified language
+   * @param problemToBeChecked Problem specification as string
+   * @param language Optional language specification (HPDL, HDDL, SHOP2). If None, auto-detect.
+   */
+  def checkProvidedProblemInString(problemToBeChecked: String, language: Option[String] = None): String = {
     try {
-      HPDLProblemParser.processProblemStringToObject(problemToBeChecked)
-      "The problem specification is correctly formulated."
+      val parser = language match {
+        case Some(lang) => ParserFactory.getParser(lang)
+        case None => ParserFactory.getParserForContent(problemToBeChecked)
+      }
+      
+      if (parser.validateProblemSyntax(problemToBeChecked)) {
+        s"The problem specification is correctly formulated (${parser.languageName})."
+      } else {
+        s"Processing failed. Please fix the problem string according to the ${parser.languageName} syntax"
+      }
     } catch {
-      case e: RuntimeException => "Processing failed. Please fix the problem string according to the HPDL syntax"
+      case e: Exception => s"Processing failed: ${e.getMessage}"
     }
   }
 
-  def checkProvidedDomainInString(domainToBeChecked: String): String = {
+  /**
+   * Check provided domain string syntax, auto-detecting language or using specified language
+   * @param domainToBeChecked Domain specification as string
+   * @param language Optional language specification (HPDL, HDDL, SHOP2). If None, auto-detect.
+   */
+  def checkProvidedDomainInString(domainToBeChecked: String, language: Option[String] = None): String = {
     try {
-      HPDLDomainParser.processDomainStringToObject(domainToBeChecked)
-      "The domain specification is correctly formulated."
+      val parser = language match {
+        case Some(lang) => ParserFactory.getParser(lang)
+        case None => ParserFactory.getParserForContent(domainToBeChecked)
+      }
+      
+      if (parser.validateDomainSyntax(domainToBeChecked)) {
+        s"The domain specification is correctly formulated (${parser.languageName})."
+      } else {
+        s"Processing failed. Please fix the domain string according to the ${parser.languageName} syntax"
+      }
     } catch {
-      case e: RuntimeException => "Processing failed. Please fix the domain string according to the HPDL syntax"
+      case e: Exception => s"Processing failed: ${e.getMessage}"
     }
   }
 
-  def planWithGivenDomainAndProblemNameReturnString(domainName: String, problemName: String, numberOfPlans: Int = 1): String = {
-    val domain = HPDLDomainParser.processDomainFileToObject(Resources.getDomainPath(domainName))
-    val problem = HPDLProblemParser.processProblemFileToObject(Resources.getProblemPath(domainName, problemName))
+  /**
+   * Plan with given domain and problem names, auto-detecting language from file extension
+   * @param domainName Name of the domain
+   * @param problemName Name of the problem
+   * @param numberOfPlans Number of plans to generate
+   * @param language Optional language specification (HPDL, HDDL, SHOP2). If None, auto-detect from file.
+   */
+  def planWithGivenDomainAndProblemNameReturnString(domainName: String, problemName: String, numberOfPlans: Int = 1, language: Option[String] = None): String = {
+    val domainPath = Resources.getDomainPath(domainName)
+    val problemPath = Resources.getProblemPath(domainName, problemName)
+    
+    val parser = language match {
+      case Some(lang) => ParserFactory.getParser(lang)
+      case None => ParserFactory.getParserForFile(domainPath)
+    }
+    
+    val domain = parser.parseDomainFromFile(domainPath)
+    val problem = parser.parseProblemFromFile(problemPath)
     val state = problem.state
     val goal = domain.preprocessGoalTaskList(problem.goalTaskList)
 
@@ -87,21 +164,49 @@ object PlanningServices {
     result
   }
 
-  def planWithGivenDomainObjectAndProblemPathReturnPlan(domain: Domain, domainName: String, problemPath: String, numberOfPlans: Int = 1): Option[ListBuffer[Plan]] = {
-    val problem = HPDLProblemParser.processProblemFileToObject(problemPath)
+  /**
+   * Plan with given domain object and problem path, auto-detecting language from file extension
+   * @param domain Domain object
+   * @param domainName Name of the domain
+   * @param problemPath Path to problem file
+   * @param numberOfPlans Number of plans to generate
+   * @param language Optional language specification (HPDL, HDDL, SHOP2). If None, auto-detect from file.
+   */
+  def planWithGivenDomainObjectAndProblemPathReturnPlan(domain: Domain, domainName: String, problemPath: String, numberOfPlans: Int = 1, language: Option[String] = None): Option[ListBuffer[Plan]] = {
+    val parser = language match {
+      case Some(lang) => ParserFactory.getParser(lang)
+      case None => ParserFactory.getParserForFile(problemPath)
+    }
+    
+    val problem = parser.parseProblemFromFile(problemPath)
     val state = problem.state
     val goal = domain.preprocessGoalTaskList(problem.goalTaskList)
 
     PlanGeneration(state, domain.tasks, domain.operators).process(goal, numberOfPlans)
   }
 
-  def planWithGivenDomainAndProblemNamePrintPlans(domainName: String, problemName: String, numberOfPlans: Int = 1): Unit = {
+  /**
+   * Plan with given domain and problem names and print plans, auto-detecting language from file extension
+   * @param domainName Name of the domain
+   * @param problemName Name of the problem
+   * @param numberOfPlans Number of plans to generate
+   * @param language Optional language specification (HPDL, HDDL, SHOP2). If None, auto-detect from file.
+   */
+  def planWithGivenDomainAndProblemNamePrintPlans(domainName: String, problemName: String, numberOfPlans: Int = 1, language: Option[String] = None): Unit = {
     val domainPath = Resources.getDomainPath(domainName)
+    val problemPath = Resources.getProblemPath(domainName, problemName)
+
+    val parser = language match {
+      case Some(lang) => ParserFactory.getParser(lang)
+      case None => ParserFactory.getParserForFile(domainPath)
+    }
 
     val start_time = currentTime
-    val domain = HPDLDomainParser.processDomainFileToObject(domainPath)
-    val problem = HPDLProblemParser.processProblemFileToObject(Resources.getProblemPath(domainName, problemName))
+    val domain = parser.parseDomainFromFile(domainPath)
+    val problem = parser.parseProblemFromFile(problemPath)
     Statistics.parsingTime = (currentTime - start_time)
+    
+    println(s"Using ${parser.languageName} parser")
 
     val state = problem.state
     val goal = domain.preprocessGoalTaskList(problem.goalTaskList)

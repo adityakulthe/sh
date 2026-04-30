@@ -1,0 +1,31 @@
+; SHOP2 version of the 'basic' domain
+; Demonstrates SHOP2 Lisp-style syntax with defdomain
+
+(defdomain basic-shop2
+  
+  ; Operator: pickup
+  (:operator (!pickup ?pickup)
+    ()
+    ()
+    ((have ?pickup))
+  )
+  
+  ; Operator: drop
+  (:operator (!drop ?drop)
+    ((have ?drop))
+    ((have ?drop))
+    ()
+  )
+  
+  ; Method: swap when have x
+  (:method (swap ?x ?y)
+    ((have ?x))
+    ((!drop ?x) (!pickup ?y))
+  )
+  
+  ; Method: swap when have y
+  (:method (swap ?x ?y)
+    ((have ?y))
+    ((!drop ?y) (!pickup ?x))
+  )
+)

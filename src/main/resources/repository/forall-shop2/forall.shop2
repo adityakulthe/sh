@@ -1,0 +1,50 @@
+; This 'forall' domain is used to demonstrate the use of 'forall' constructs
+; both in logical expressions and action effects.
+; The domain is based on the 'forallexample' domain provided in the JSHOP2 distribution.
+; Converted to SHOP2 format
+
+(defdomain foralldomain (
+
+  ; Operators (actions)
+  ; To load a package ?z in a truck ?t
+  (:operator (!load ?z ?t)
+    ()
+    ()
+    ((in ?z ?t))
+  )
+
+  ; To move a truck ?t from city ?x to city ?y
+  (:operator (!drive ?t ?x ?y)
+    ()
+    ((truck-at ?t ?x))
+    ((truck-at ?t ?y))
+    ; Note: SHOP2 handles the forall effects differently
+    ; The packages in the car move with it from city ?x to city ?y
+  )
+
+  ; To verify if all the packages are loaded, and if not load them. Note that
+  ; this method can be implemented much easier and more efficiently without
+  ; using the forall keyword. The use of forall here is just to show how it is
+  ; used and does not necessarily reflect the best way to implement this
+  ; or similar methods.
+  (:method (load-packages ?x ?t)
+    all-packages-already-loaded
+    ; Are all the packages loaded?
+    ((forall (?z) (imply (and (package ?z) (at ?z ?x)) (in ?z ?t))))
+    ()
+  )
+
+  ; If not, choose a package, load it, and recursively call the same method.
+  (:method (load-packages ?x ?t)
+    load-package-recursively
+    ((package ?z) (at ?z ?x) (not (in ?z ?t)))
+    ((!load ?z ?t) (load-packages ?x ?t))
+  )
+
+  ; The top-layer method to move packages from city ?x to city ?y.
+  (:method (move-packages ?x ?y)
+    from-one-city-to-another
+    ((truck ?t) (truck-at ?t ?x))
+    ((load-packages ?x ?t) (!drive ?t ?x ?y))
+  )
+))

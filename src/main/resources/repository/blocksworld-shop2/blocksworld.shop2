@@ -1,0 +1,94 @@
+; This 'blocksworld' domain is a representation of the classical planning domain for the blocks world.
+; The objective is to construct one or more stacks of blocks.
+; During this process, only one block may be moved at any given time,
+; with options to place it either on the table or on top of another block.
+; Blocks that are under another block cannot be moved.
+; A robotic arm is used for manipulating a block.
+; This encoding is based on the Blocksworld-GTOHP encoding: https://github.com/panda-planner-dev/ipc2020-domains/tree/master/total-order/Blocksworld-GTOHP
+; Converted to SHOP2 format
+
+(defdomain blocksworld (
+
+  ; Operators (actions)
+  (:operator (!pick-up ?x)
+    ((clear ?x) (ontable ?x) (handempty))
+    ((ontable ?x) (clear ?x) (handempty))
+    ((holding ?x))
+  )
+
+  (:operator (!put-down ?x)
+    ((holding ?x))
+    ((holding ?x))
+    ((clear ?x) (handempty) (ontable ?x))
+  )
+
+  (:operator (!stack ?x ?y)
+    ((holding ?x) (clear ?y))
+    ((holding ?x) (clear ?y))
+    ((clear ?x) (handempty) (on ?x ?y))
+  )
+
+  (:operator (!unstack ?x ?y)
+    ((on ?x ?y) (clear ?x) (handempty))
+    ((clear ?x) (handempty) (on ?x ?y))
+    ((holding ?x) (clear ?y))
+  )
+
+  (:operator (!bk-nop)
+    ()
+    ()
+    ()
+  )
+
+  ; Methods for do_put_on
+  (:method (do_put_on ?x ?y)
+    m0_do_put_on
+    ((on ?x ?y))
+    ((!bk-nop))
+  )
+
+  (:method (do_put_on ?x ?y)
+    m1_do_put_on
+    ((handempty))
+    ((do_clear ?x) (do_clear ?y) (do_on_table ?y) (do_move ?x ?y))
+  )
+
+  ; Methods for do_on_table
+  (:method (do_on_table ?x)
+    m3_do_on_table
+    ((clear ?x))
+    ((!bk-nop))
+  )
+
+  (:method (do_on_table ?x)
+    m2_do_on_table
+    ((clear ?x) (handempty) (not (ontable ?x)) (on ?x ?y))
+    ((!unstack ?x ?y) (!put-down ?x))
+  )
+
+  ; Methods for do_move
+  (:method (do_move ?x ?y)
+    m4_do_move
+    ((clear ?x) (clear ?y) (handempty) (ontable ?x))
+    ((!pick-up ?x) (!stack ?x ?y))
+  )
+
+  (:method (do_move ?x ?y)
+    m5_do_move
+    ((clear ?x) (clear ?y) (handempty) (not (ontable ?x)) (on ?x ?z))
+    ((!unstack ?x ?z) (!stack ?x ?y))
+  )
+
+  ; Methods for do_clear
+  (:method (do_clear ?x)
+    m6_do_clear
+    ((clear ?x))
+    ((!bk-nop))
+  )
+
+  (:method (do_clear ?x)
+    m7_do_clear
+    ((not (clear ?x)) (on ?y ?x) (handempty))
+    ((do_clear ?y) (!unstack ?y ?x) (!put-down ?y))
+  )
+))

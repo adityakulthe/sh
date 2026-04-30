@@ -1,0 +1,122 @@
+; This 'satellite' domain models a NASA space application,
+; where satellites have missions of making observations
+; by taking images of various spatial phenomena in varying signal frequencies.
+; Each satellite is equipped with observation instruments,
+; each of which supports specific modes with defined calibration targets (directions).
+; Accomplishing missions involves preparing a satellite and then taking an image.
+; Preparing the satellite involves two tasks.
+; The first task is achieved by routing energy to an instrument
+; while ensuring only one instrument is powered on a particular satellite
+; and then properly calibrating the instrument.
+; The second task is achieved by turning the satellite to the direction of the phenomenon to be captured.
+; Taking an image is an action that can be executed directly.
+; More information about the 'satellite' domain can be found in:
+; Alnazer, E., Georgievski, I., and Aiello, M. On Bringing HTN Domains Closer to Reality - The Case of Satellite and Rover Domains. In International Conference on Automated Planning Systems (ICAPS) Workshop on Scheduling and Planning Applications (SPARK), 2022.
+; The domain is based on the 'Satellite-GTOHP' domain encoding available in https://github.com/panda-planner-dev/ipc2020-domains/blob/master/total-order/Satellite-GTOHP/domain.hddl
+; Converted to SHOP2 format
+
+(defdomain satellite (
+
+  ; Operators (actions)
+  (:operator (!turn_to ?s ?d_new ?d_prev)
+    ((pointing ?s ?d_prev) (not (= ?d_new ?d_prev)))
+    ((pointing ?s ?d_prev))
+    ((pointing ?s ?d_new))
+  )
+
+  (:operator (!switch_on ?i ?s)
+    ((on_board ?i ?s) (power_avail ?s))
+    ((power_avail ?s) (calibrated ?i))
+    ((power_on ?i))
+  )
+
+  (:operator (!switch_off ?i ?s)
+    ((on_board ?i ?s) (power_on ?i))
+    ((power_on ?i))
+    ((power_avail ?s))
+  )
+
+  (:operator (!calibrate ?s ?i ?d)
+    ((on_board ?i ?s) (calibration_target ?i ?d) (pointing ?s ?d) (power_on ?i))
+    ()
+    ((calibrated ?i))
+  )
+
+  (:operator (!take_image ?s ?d ?i ?m)
+    ((calibrated ?i) (on_board ?i ?s) (supports ?i ?m) (power_on ?i) (pointing ?s ?d))
+    ()
+    ((have_image ?d ?m))
+  )
+
+  (:operator (!bk-nop)
+    ()
+    ()
+    ()
+  )
+
+  ; Methods for do_mission
+  (:method (do_mission ?d ?m)
+    m0_do_mission
+    ((satellite ?s) (instrument ?i))
+    ((do_prepare ?s ?i ?d) (!take_image ?s ?d ?i ?m))
+  )
+
+  ; Methods for do_prepare
+  (:method (do_prepare ?s ?i ?d)
+    m1_do_prepare
+    ()
+    ((do_switching ?s ?i) (do_turning ?s ?d))
+  )
+
+  ; Methods for do_switching
+  (:method (do_switching ?s ?i)
+    m4_do_switching
+    ((power_on ?i))
+    ((!bk-nop))
+  )
+
+  (:method (do_switching ?s ?i)
+    m2_do_switching
+    ((on_board ?i ?s) (instrument ?other_i) (on_board ?other_i ?s) (not (power_avail ?s)) (direction ?d))
+    ((make_power_available ?s ?other_i) (!switch_on ?i ?s) (do_calibration ?s ?i ?d))
+  )
+
+  (:method (do_switching ?s ?i)
+    m3_do_switching
+    ((on_board ?i ?s) (power_avail ?s) (direction ?d))
+    ((!switch_on ?i ?s) (do_calibration ?s ?i ?d))
+  )
+
+  ; Methods for do_calibration
+  (:method (do_calibration ?s ?i ?d)
+    m5_do_calibration
+    ((not (calibrated ?i)))
+    ((do_prepare ?s ?i ?d) (!calibrate ?s ?i ?d))
+  )
+
+  (:method (do_calibration ?s ?i ?d)
+    m6_do_calibration
+    ((calibrated ?i))
+    ((!bk-nop))
+  )
+
+  ; Methods for make_power_available
+  (:method (make_power_available ?s ?other_i)
+    m7_make_power_available
+    ((power_on ?other_i) (not (power_avail ?s)))
+    ((!switch_off ?other_i ?s))
+  )
+
+  ; Methods for do_turning
+  (:method (do_turning ?s ?d)
+    m8_do_turning
+    ((direction ?other_d) (pointing ?s ?other_d) (not (pointing ?s ?d)))
+    ((!turn_to ?s ?d ?other_d))
+  )
+
+  (:method (do_turning ?s ?d)
+    m9_do_turning
+    ((pointing ?s ?d))
+    ((!bk-nop))
+  )
+))

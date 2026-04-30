@@ -1,0 +1,16 @@
+(defproblem exemplary-problem foralldomain
+  (
+    ; State - initial facts
+    (truck-at t1 city1)
+    (truck-at t2 city2)
+    (at p1 city2)
+    (at p2 city1)
+    (at p3 city2)
+    (at p4 city2)
+    (in p3 t2)
+  )
+  ; Goal - task list
+  (
+    (move-packages city2 city1)
+  )
+)

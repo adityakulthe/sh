@@ -1,0 +1,18 @@
+(defproblem exemplary-problem blocksworld
+  (
+    ; State - initial facts
+    (handempty)
+    (ontable b1)
+    (on b2 b3)
+    (on b3 b5)
+    (on b4 b1)
+    (on b5 b4)
+    (clear b2)
+  )
+  ; Goal - task list
+  (
+    (do_put_on b4 b2)
+    (do_put_on b1 b4)
+    (do_put_on b3 b1)
+  )
+)

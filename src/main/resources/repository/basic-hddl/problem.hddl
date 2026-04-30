@@ -1,0 +1,11 @@
+(define (problem exemplary-problem-hddl)
+ (:domain basic-hddl)
+ (:requirements :typing :hierarchy)
+ (:objects kiwi banjo - thing)
+ (:init
+     (have kiwi)
+ )
+ (:htn
+     :ordered-subtasks (swap banjo kiwi)
+ )
+)

@@ -1,0 +1,216 @@
+; Components describe resources which provide and require different functionalities by means
+; of ports, and that may be in conflict with each other. These components are equipped with state machines that describe
+; declaratively how required and provided functionalities are enacted.
+; A component can be modelled as a grey box exposing relevant behaviour by means of internal states
+; and actions for changing the states during deployment.
+; Each state may activate provide and require ports.
+; A require port represents a functionality needed by a service to be in a given state
+; and must be bound to provide ports of other components.
+; Different states can activate different provide and require ports.
+; Detailed information about the domain design choices can be found in:
+; Georgievski, I., Nizamic, F., Lazovik, A., and Aiello, M. Cloud Ready Applications Composed via HTN Planning. In IEEE International Conference on Service Oriented Computing and Applications, pages 23–33, 2017.
+; Georgievski, I. HTN Planning Domain for Deployment of Cloud Applications. In 10th International Planning Competition: Planner and Domain Abstracts, pages 34–46, 2021.
+; Converted to SHOP2 format
+
+(defdomain deployment (
+
+  ; Operators (actions)
+  (:operator (!createInstance ?c)
+    ()
+    ()
+    ((instance (instance-number)) (type (instance-number) ?c))
+    ; Note: increase instance-number handled differently
+  )
+
+  (:operator (!start ?i)
+    ((not (installed ?i)))
+    ()
+    ((installed ?i))
+    ; Note: forall effects handled differently
+  )
+
+  (:operator (!run ?i)
+    ((not (running ?i)) (installed ?i))
+    ()
+    ((running ?i))
+    ; Note: forall effects handled differently
+  )
+
+  (:operator (!stop ?i)
+    ((running ?i) (not (bound ?p ?i ?i1)))
+    ((running ?i))
+    ()
+  )
+
+  (:operator (!terminate ?i)
+    ((installed ?i) (not (bound ?p ?i ?i1)))
+    ((installed ?i))
+    ()
+  )
+
+  (:operator (!bind ?p ?i1 ?i2)
+    ()
+    ()
+    ((bound ?p ?i1 ?i2))
+  )
+
+  (:operator (!unbind ?p ?i1 ?i2)
+    ()
+    ((bound ?p ?i1 ?i2))
+    ()
+  )
+
+  ; Methods for install
+  (:method (install ?i)
+    component-instance-is-not-installed
+    ((not (installed ?i)))
+    ((activate ?i))
+  )
+
+  (:method (install ?i)
+    component-instance-is-already-installed-with-at-least-one-provide-port-bound
+    ((type ?i ?c) (installed ?i) (installed-provide ?c ?p) (bound ?p ?i1 ?i))
+    ((install-configuration ?c))
+  )
+
+  (:method (install ?i)
+    component-instance-already-installed-and-free
+    ((type ?i ?c) (installed ?i) (forall (?p) (imply (installed-provide ?c ?p) (not (bound ?p ?i1 ?i)))))
+    ()
+  )
+
+  ; Methods for activate
+  (:method (activate ?i)
+    port-is-active-and-bound
+    ((type ?i ?c) (forall (?p) (imply (installed-require ?c ?p) (and (active ?p) (bound ?p ?i ?i1)))))
+    ((!start ?i))
+  )
+
+  (:method (activate ?i)
+    port-is-active-and-unbound
+    ((installed-require ?c ?p) (active ?p) (type ?i ?c) (not (installed ?i)) (type ?i1 ?c1) (not (bound ?p ?i ?i1))
+     (or (installed-provide ?c1 ?p) (running-provide ?c1 ?p)) (or (installed ?i1) (running ?i1)))
+    ((!bind ?p ?i ?i1) (activate ?i))
+  )
+
+  (:method (activate ?i)
+    require-port-inactive
+    ((type ?i ?c) (installed-require ?c ?p) (not (active ?p)))
+    ((activatePort ?c ?p) (activate ?i))
+  )
+
+  (:method (activate ?i)
+    no-require-ports
+    ()
+    ((!start ?i))
+  )
+
+  ; Methods for makeRun
+  (:method (makeRun ?i)
+    port-is-active-and-bound
+    ((type ?i ?c) (forall (?p) (imply (running-require ?c ?p) (and (active ?p) (bound ?p ?i ?i1)))))
+    ((deactivatePort ?c ?i))
+  )
+
+  (:method (makeRun ?i)
+    port-is-active-and-unbound
+    ((type ?i ?c) (running-require ?c ?p) (active ?p) (installed ?i) (type ?i1 ?c1) (not (bound ?p ?i ?i1))
+     (or (and (installed-provide ?c1 ?p) (installed ?i1)) (and (running-provide ?c1 ?p) (running ?i1))))
+    ((!bind ?p ?i ?i1) (makeRun ?i))
+  )
+
+  (:method (makeRun ?i)
+    require-port-inactive
+    ((type ?i ?c) (running-require ?c ?p) (not (active ?p)))
+    ((activatePort ?c ?p) (makeRun ?i))
+  )
+
+  (:method (makeRun ?i)
+    there-are-no-require-ports
+    ((type ?i ?c))
+    ((deactivatePort ?c ?i))
+  )
+
+  ; Methods for activatePort
+  (:method (activatePort ?c ?p)
+    port-is-inactive-and-there-is-provide-port-in-active-state-of-some-component
+    ((installed-provide ?c1 ?p) (not (= ?c ?c1)))
+    ((install-configuration ?c1))
+  )
+
+  (:method (activatePort ?c ?p)
+    port-is-inactive-and-there-is-provide-port-in-running-state-of-some-component
+    ((running-provide ?c1 ?p))
+    ((run-configuration ?c1))
+  )
+
+  ; Methods for deactivatePort
+  (:method (deactivatePort ?c ?i)
+    there-is-bound-port-but-needed-for-running
+    ((type ?i ?c) (installed-provide ?c ?p) (bound ?p ?i1 ?i) (installed ?i) (running-provide ?c ?p))
+    ((!run ?i) (unbindPorts ?i))
+  )
+
+  (:method (deactivatePort ?c ?i)
+    installed-provide-port-is-free
+    ((installed-provide ?c ?p) (type ?i ?c) (not (bound ?p ?i1 ?i)) (installed ?i))
+    ((!run ?i) (unbindPorts ?i))
+  )
+
+  (:method (deactivatePort ?c ?i)
+    installed-provide-port-is-bound
+    ((installed-provide ?c ?p) (type ?i ?c) (bound ?p ?i1 ?i) (installed ?i))
+    ((run-configuration ?c))
+  )
+
+  (:method (deactivatePort ?c ?i)
+    free-to-run
+    ()
+    ((!run ?i) (unbindPorts ?i))
+  )
+
+  ; Methods for unbindPorts
+  (:method (unbindPorts ?i)
+    there-is-bound-port-but-needed-for-running
+    ((type ?i ?c) (installed-require ?c ?p) (bound ?p ?i ?i1) (running-require ?c ?p))
+    ()
+  )
+
+  (:method (unbindPorts ?i)
+    there-is-bound-port
+    ((type ?i ?c) (installed-require ?c ?p) (bound ?p ?i ?i1))
+    ((!unbind ?p ?i ?i1) (unbindPorts ?i))
+  )
+
+  (:method (unbindPorts ?i)
+    do-nothing
+    ()
+    ()
+  )
+
+  ; Methods for install-configuration
+  (:method (install-configuration ?c)
+    there-is-free-component-instance
+    ((instance ?i) (type ?i ?c) (not (installed ?i)) (not (running ?i)))
+    ((install ?i))
+  )
+
+  (:method (install-configuration ?c)
+    no-free-instance
+    ()
+    ((!createInstance ?c) (install-configuration ?c))
+  )
+
+  ; Methods for run-configuration
+  (:method (run-configuration ?c)
+    there-is-free-component-instance
+    ((instance ?i) (type ?i ?c) (not (installed ?i)) (not (running ?i)))
+    ((install ?i) (makeRun ?i))
+  )
+
+  (:method (run-configuration ?c)
+    no-free-instance
+    ()
+    ((!createInstance ?c) (run-configuration ?c))
+  )
+))

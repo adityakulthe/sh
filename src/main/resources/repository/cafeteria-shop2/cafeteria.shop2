@@ -1,0 +1,219 @@
+; This 'Cafeteria' domain is dedicated to coordinating ceiling lamps
+; given the presence and absence activities of cafeteria occupants and the natural light level.
+; This domain is a real-world domain designed and developed for a cafeteria at the Bernolliborg building
+; of the University of Groningen.
+; The domain has been used for more than 18 months to control the lights of the cafeteria.
+; The cafeteria is an open space divided in two sections by construction. We make use of this division in the domain design.
+; Detailed information about the domain design choices and cafeteria can be found in:
+; Georgievski, I., Nguyen, T. A., Nizamic, F., Setz, B., Lazovik, A., and Aiello, M. Planning meets activity recognition: Service coordination for intelligent buildings. Pervasive and Mobile Computing, 38(1): 110–139. 2017.
+; Converted to SHOP2 format
+
+(defdomain cafeteria (
+
+  ; Operators (actions)
+  (:operator (!turn-on-lamp ?l)
+    ((not (turned ?l)))
+    ()
+    ((turned ?l))
+  )
+
+  (:operator (!turn-off-lamp ?l)
+    ((turned ?l))
+    ((turned ?l))
+    ()
+  )
+
+  (:operator (!bk-check ?l ?a)
+    ()
+    ()
+    ((checked ?l ?a))
+  )
+
+  (:operator (!bk-check-area ?a)
+    ()
+    ()
+    ((checked ?a))
+  )
+
+  (:operator (!bk-uncheck-lamps ?a)
+    ()
+    ()
+    ()
+    ; Note: forall effects handled differently in SHOP2
+  )
+
+  (:operator (!bk-increase-direct ?a)
+    ()
+    ()
+    ()
+    ; Note: numeric effects (increase light-level 25) handled differently
+  )
+
+  (:operator (!bk-increase-near-by ?a)
+    ()
+    ()
+    ()
+    ; Note: numeric effects (increase light-level 15) handled differently
+  )
+
+  (:operator (!bk-decrease-direct ?a)
+    ()
+    ()
+    ()
+    ; Note: numeric effects (decrease light-level 25) handled differently
+  )
+
+  (:operator (!bk-decrease-near-by ?a)
+    ()
+    ()
+    ()
+    ; Note: numeric effects (decrease light-level 15) handled differently
+  )
+
+  ; Methods for turn-on-lamps
+  (:method (turn-on-lamps ?a)
+    lamp-to-turn-on
+    ((in ?l ?a) (not (turned ?l)) (regularLamp ?l))
+    ((!turn-on-lamp ?l) (!bk-increase-direct ?a) (turn-on-lamps ?a))
+  )
+
+  (:method (turn-on-lamps ?a)
+    no-more-lamps
+    ()
+    ()
+  )
+
+  ; Methods for turn-off-lamps
+  (:method (turn-off-lamps ?a)
+    lamp-to-turn-off-1
+    ((in ?l ?a) (turned ?l) (not (securityLamp ?l)) (near-by ?l ?a1) (checked ?a1) (not (checked ?l ?a)) (presence ?a1))
+    ((!bk-check ?l ?a) (turn-off-lamps ?a))
+  )
+
+  (:method (turn-off-lamps ?a)
+    lamp-to-turn-off-2
+    ((in ?l ?a) (turned ?l) (not (securityLamp ?l)) (not (checked ?l ?a)))
+    ((!turn-off-lamp ?l) (!bk-check ?l ?a) (!bk-decrease-direct ?a) (turn-off-lamps ?a))
+  )
+
+  (:method (turn-off-lamps ?a)
+    no-more-lamps
+    ()
+    ((!bk-uncheck-lamps ?a))
+  )
+
+  ; Methods for adjust
+  (:method (adjust ?r)
+    adjust-area-for-presence
+    ((in ?a ?r) (presence ?a) (not (checked ?a)))
+    ((adjust-for-presence ?a) (!bk-check-area ?a) (adjust ?r))
+  )
+
+  (:method (adjust ?r)
+    adjust-area-for-absence
+    ((in ?a ?r) (not (presence ?a)) (not (checked ?a)))
+    ((adjust-for-absence ?a) (!bk-check-area ?a) (adjust ?r))
+  )
+
+  (:method (adjust ?r)
+    all-areas-checked
+    ()
+    ()
+  )
+
+  ; Methods for adjust-for-presence
+  (:method (adjust-for-presence ?a)
+    sufficient-light-level
+    ((call > (light-level ?a) 900) (call < (light-level ?a) 1200))
+    ((decrease-level ?a))
+  )
+
+  (:method (adjust-for-presence ?a)
+    deficient-light-level
+    ((call < (light-level ?a) 900))
+    ((increase-level ?a))
+  )
+
+  (:method (adjust-for-presence ?a)
+    excess-light-level
+    ((call > (light-level ?a) 1200))
+    ((decrease-level ?a))
+  )
+
+  ; Methods for adjust-for-absence
+  (:method (adjust-for-absence ?a)
+    turn-off-all-lamps
+    ()
+    ((turn-off-lamps ?a))
+  )
+
+  ; Methods for increase-level
+  (:method (increase-level ?a)
+    light-level-is-ok
+    ((call >= (light-level ?a) 900))
+    ((!bk-uncheck-lamps ?a))
+  )
+
+  (:method (increase-level ?a)
+    deficient-light-level-still-lamps-to-turned-on
+    ((call < (light-level ?a) 900) (regularLamp ?l) (or (in ?l ?a) (near-by ?l ?a)) (not (turned ?l)))
+    ((!turn-on-lamp ?l) (adjust-light-level-by-increasing ?l) (increase-level ?a))
+  )
+
+  (:method (increase-level ?a)
+    deficient-light-level-but-all-lamps-turned-on
+    ()
+    ((!bk-uncheck-lamps ?a))
+  )
+
+  ; Methods for decrease-level
+  (:method (decrease-level ?a)
+    sufficient-light-level-still-lamps-to-turned-off
+    ((call > (light-level ?a) 900) (regularLamp ?l) (or (in ?l ?a) (near-by ?l ?a)) (turned ?l))
+    ((!turn-off-lamp ?l) (adjust-light-level-by-decreasing ?l) (decrease-level ?a))
+  )
+
+  (:method (decrease-level ?a)
+    excess-light-level-but-all-lamps-turned-off
+    ()
+    ((!bk-uncheck-lamps ?a))
+  )
+
+  ; Methods for adjust-light-level-by-increasing
+  (:method (adjust-light-level-by-increasing ?l)
+    lamp-belongs-directly-to-an-area
+    ((in ?l ?a) (not (checked ?l ?a)))
+    ((!bk-increase-direct ?a) (!bk-check ?l ?a) (adjust-light-level-by-increasing ?l))
+  )
+
+  (:method (adjust-light-level-by-increasing ?l)
+    lamp-is-near-by-other-areas
+    ((near-by ?l ?a) (not (checked ?l ?a)))
+    ((!bk-increase-near-by ?a) (!bk-check ?l ?a) (adjust-light-level-by-increasing ?l))
+  )
+
+  (:method (adjust-light-level-by-increasing ?l)
+    all-done
+    ()
+    ()
+  )
+
+  ; Methods for adjust-light-level-by-decreasing
+  (:method (adjust-light-level-by-decreasing ?l)
+    lamp-belongs-directly-to-an-area
+    ((in ?l ?a) (not (checked ?l ?a)))
+    ((!bk-decrease-direct ?a) (!bk-check ?l ?a) (adjust-light-level-by-decreasing ?l))
+  )
+
+  (:method (adjust-light-level-by-decreasing ?l)
+    lamp-is-near-by-other-areas
+    ((near-by ?l ?a) (not (checked ?l ?a)))
+    ((!bk-decrease-near-by ?a) (!bk-check ?l ?a) (adjust-light-level-by-decreasing ?l))
+  )
+
+  (:method (adjust-light-level-by-decreasing ?l)
+    all-done
+    ()
+    ()
+  )
+))

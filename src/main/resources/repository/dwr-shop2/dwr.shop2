@@ -1,0 +1,88 @@
+; This 'dwr' or Dock-Worker Robots domain is another classical planning domain.
+; A robot can move and carry containers, and cranes can lift and put down containers.
+; Locations contain piles that can hold containers.
+; The goal is to place containers on piles.
+; More information on the 'dwr' domain can be found in:
+; Nau, D., Ghallab, M., and Traverso, P. 2004. Automated Planning: Theory & Practice. San Francisco, CA, USA: Morgan Kaufmann Publishers Inc.
+; Converted to SHOP2 format
+
+(defdomain dwr (
+
+  ; Operators (actions)
+  (:operator (!move ?r ?l ?m)
+    ((adjacent ?l ?m) (at ?r ?l) (not (occupied ?m)))
+    ((occupied ?m) (at ?r ?l) (occupied ?l))
+    ((at ?r ?m) (occupied ?m))
+  )
+
+  (:operator (!take ?k ?l ?c ?d ?p)
+    ((belong ?k ?l) (attached ?p ?l) (empty ?k) (top ?c ?p) (on ?c ?d))
+    ((empty ?k) (in ?c ?p) (top ?c ?p) (on ?c ?d))
+    ((holding ?k ?c) (top ?d ?p))
+  )
+
+  (:operator (!load ?k ?l ?c ?r)
+    ((belong ?k ?l) (holding ?k ?c) (at ?r ?l) (not (loaded ?r ?c)))
+    ((holding ?k ?c))
+    ((empty ?k) (loaded ?r ?c))
+  )
+
+  (:operator (!unload ?k ?l ?c ?p ?r)
+    ((belong ?k ?l) (at ?r ?l) (loaded ?r ?c) (empty ?k))
+    ((empty ?k) (loaded ?r ?c))
+    ((holding ?k ?c))
+  )
+
+  (:operator (!put ?k ?l ?c ?d ?p)
+    ((belong ?k ?l) (attached ?p ?l) (holding ?k ?c) (top ?d ?p))
+    ((holding ?k ?c) (top ?d ?p))
+    ((empty ?k) (in ?c ?p) (top ?c ?p) (on ?c ?d))
+  )
+
+  ; Methods for move-robot
+  (:method (move-robot ?r ?loc1 ?loc2)
+    not-there
+    ((at ?r ?loc1))
+    ((!move ?r ?loc1 ?loc2))
+  )
+
+  (:method (move-robot ?r ?loc1 ?loc2)
+    already-there
+    ((at ?r ?loc2))
+    ()
+  )
+
+  ; Methods for setup
+  (:method (setup ?c ?r)
+    one-way-to-setup
+    ((on ?c ?d) (in ?c ?p) (belong ?k ?l) (attached ?p ?l))
+    ((!take ?k ?l ?c ?d ?p) (!load ?k ?l ?c ?r))
+  )
+
+  ; Methods for finish
+  (:method (finish ?c ?r ?l)
+    one-way-to-finish
+    ((attached ?p ?l) (loaded ?r ?c) (top ?d ?p) (belong ?k ?l) (at ?r ?l))
+    ((!unload ?k ?l ?c ?p ?r) (!put ?k ?l ?c ?d ?p))
+  )
+
+  ; Methods for transfer-one-container
+  (:method (transfer-one-container ?c ?loc1 ?loc2 ?r)
+    robot-at-second-loc
+    ((adjacent ?loc1 ?loc2) (at ?r ?loc1))
+    ((setup ?c ?r) (move-robot ?r ?loc1 ?loc2) (finish ?c ?r ?loc2))
+  )
+
+  (:method (transfer-one-container ?c ?loc1 ?loc2 ?r)
+    robot-at-first-loc
+    ((adjacent ?loc2 ?loc1) (at ?r ?loc2))
+    ((move-robot ?r ?loc2 ?loc1) (setup ?c ?r) (move-robot ?r ?loc1 ?loc2) (finish ?c ?r ?loc2))
+  )
+
+  ; Methods for transfer-two-containers
+  (:method (transfer-two-containers ?c1 ?c2 ?loc1 ?loc2 ?r)
+    only-one-case
+    ()
+    ((transfer-one-container ?c1 ?loc1 ?loc2 ?r) (transfer-one-container ?c2 ?loc1 ?loc2 ?r))
+  )
+))
