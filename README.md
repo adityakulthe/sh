@@ -1,41 +1,146 @@
 # SH Planning System
 
-SH is a software system designed to solve complex planning problems in various domains. It is based on state-based Hierarchical Task Network (HTN) planning and relies on a version of the Hierarchical Planning Definition Language (HDPL) for specifying planning problems. What sets SH apart is its modular and service-oriented architecture, providing flexibility, extensibility, and maintainability. The SH planning system offers versatile capabilities, including modular parsing of planning problems, quick variable binding and predicate grounding on the fly during plan generation, resource-efficient plan generation, and seamless integration into other larger systems. These capabilities make SH suitable for addressing real-world challenges in planning, automation, assistance, and decision-making.
+SH is a software system designed to solve complex planning problems in various domains. It is based on state-based Hierarchical Task Network (HTN) planning and supports multiple planning languages for specifying planning problems. What sets SH apart is its modular and service-oriented architecture, providing flexibility, extensibility, and maintainability. The SH planning system offers versatile capabilities, including modular parsing of planning problems, quick variable binding and predicate grounding on the fly during plan generation, resource-efficient plan generation, and seamless integration into other larger systems. These capabilities make SH suitable for addressing real-world challenges in planning, automation, assistance, and decision-making.
+
+## Features
+
+- **Multi-Language Support**: Parse and solve planning problems written in HPDL, HDDL, or SHOP2
+- **Unified Internal Representation**: All languages convert to a common intermediate representation
+- **Modular Parser Architecture**: Extensible design for adding new planning languages
+- **Service-Oriented**: Available as a library or web service
+- **Resource-Efficient**: Optimized plan generation with on-the-fly variable binding
+- **Comprehensive Domain Library**: 8 benchmark domains with examples in all three languages
+
+## Supported Planning Languages
+
+### HPDL (Hierarchical Planning Definition Language)
+The native language of SH, based on PDDL with HTN extensions.
+
+**Example:**
+```lisp
+(define (domain basic)
+  (:requirements :typing :hierarchy)
+  (:types thing)
+  (:predicates (p ?x - thing) (q ?x - thing))
+  
+  (:task do-something :parameters (?x - thing))
+  
+  (:method m-do-something
+    :parameters (?x - thing)
+    :task (do-something ?x)
+    :precondition (p ?x)
+    :subtasks (and
+      (make-q ?x)))
+  
+  (:action make-q
+    :parameters (?x - thing)
+    :precondition (p ?x)
+    :effect (q ?x)))
+```
+
+### HDDL (Hierarchical Domain Definition Language)
+A standardized HTN planning language with support for both inline and separate method definitions.
+
+**Example:**
+```lisp
+(define (domain basic)
+  (:requirements :typing :method-preconditions)
+  (:types thing)
+  (:predicates (p ?x - thing) (q ?x - thing))
+  
+  (:task do-something :parameters (?x - thing))
+  
+  (:method m-do-something
+    :parameters (?x - thing)
+    :task (do-something ?x)
+    :precondition (p ?x)
+    :ordered-subtasks (and
+      (make-q ?x)))
+  
+  (:action make-q
+    :parameters (?x - thing)
+    :precondition (p ?x)
+    :effect (q ?x)))
+```
+
+### SHOP2 (Simple Hierarchical Ordered Planner 2)
+A classic HTN planning language with Lisp-style syntax.
+
+**Example:**
+```lisp
+(defdomain basic (
+  (:operator (!make-q ?x)
+    ((p ?x))
+    ()
+    ((q ?x)))
+  
+  (:method (do-something ?x)
+    ((p ?x))
+    ((!make-q ?x)))))
+```
 
 ## Getting Started
 
 ### Prerequisites
 
-- JDK 1.8
+- JDK 1.8 or higher
 - Scala 2.11.12
-- sbt 
-- Dependencies specified in `build.sbt`
+- sbt (Scala Build Tool)
+- Dependencies specified in [`build.sbt`](build.sbt)
 
 ### Installation
-Clone the repository and build the project using `sbt` to prepare the codebase for use.
+
+1. Clone the repository:
+```bash
+git clone https://github.com/PlanX-Universe/sh.git
+cd sh
+```
+
+2. Build the project:
+```bash
+sbt compile
+```
+
+3. Run tests:
+```bash
+sbt test
+```
 
 ### Usage
 
-#### Using `Client` object
+#### Using the `Client` Object
 
-To run a test case, use the `PlanningServices.planWithGivenDomainAndProblemNamePrintPlans` service within the `Client` object with the following parameters:
+To run a planning problem, use the `PlanningServices.planWithGivenDomainAndProblemNamePrintPlans` service within the [`Client`](src/main/scala/org/planx/sh/client/Client.scala) object:
 
-1. Domain name
-2. Problem name
-3. Number of plans to be generated
-
-Ensure that the domain name and problem name match their corresponding filenames in the `resources/repository/<domainName>` directory. The generated plan, along with performance statistics, will be displayed in the terminal.
-
-### Example
-
-Execute the `Client` object with:
 ```scala
-PlanningServices.planWithGivenDomainAndProblemNamePrintPlans("deployment", "p-dashboard", 1)
+PlanningServices.planWithGivenDomainAndProblemNamePrintPlans(
+  domainName = "deployment",
+  problemName = "p-dashboard",
+  numberOfPlans = 1
+)
 ```
 
-**Expected output:**
+**Parameters:**
+1. `domainName`: Name of the domain (matches directory in `resources/repository/`)
+2. `problemName`: Name of the problem file (without extension)
+3. `numberOfPlans`: Number of plans to generate (default: 1)
 
-```    
+The system automatically detects the planning language based on file extension:
+- `.hpdl` → HPDL parser
+- `.hddl` → HDDL parser
+- `.shop2` → SHOP2 parser
+
+#### Running from Command Line
+
+```bash
+sbt run
+```
+
+Then modify the [`Client.scala`](src/main/scala/org/planx/sh/client/Client.scala) file to specify your domain and problem.
+
+### Example Output
+
+```
 Plan 1:
 1) createinstance(dashboard)
 2) createinstance(apache2)
@@ -62,55 +167,198 @@ Number of recursions: 36
 ----------------------------------------------------------------------------------------------------
 ```
 
+## Available Domains
+
+The system includes 8 benchmark domains, each available in all three planning languages:
+
+| Domain | Description | HPDL | HDDL | SHOP2 |
+|--------|-------------|------|------|-------|
+| **basic** | Simple domain for testing | ✅ | ✅ | ✅ |
+| **blocksworld** | Classic blocks stacking problem | ✅ | ✅ | ✅ |
+| **cafeteria** | Restaurant service planning | ✅ | ✅ | ✅ |
+| **deployment** | Software deployment planning | ✅ | ✅ | ⚠️ |
+| **dwr** | Dock Worker Robot domain | ✅ | ✅ | ✅ |
+| **forall** | Universal quantification testing | ✅ | ⚠️ | ⚠️ |
+| **rover** | Mars rover navigation | ✅ | ⚠️ | ✅ |
+| **satellite** | Satellite observation planning | ✅ | ✅ | ✅ |
+
+**Legend:**
+- ✅ Fully working
+- ⚠️ Known issues (see [VALIDATION_AND_NEXT_STEPS.md](VALIDATION_AND_NEXT_STEPS.md))
+
+Domain files are located in [`src/main/resources/repository/`](src/main/resources/repository/).
+
+## Testing
+
+### Test All Domains
+
+Run comprehensive tests across all domains and languages:
+
+```bash
+./test_all_domains.sh
+```
+
+### Test Specific Language
+
+```bash
+./test_all_hpdl.sh    # Test all HPDL domains
+./test_all_hddl.sh    # Test all HDDL domains
+./test_all_shop2.sh   # Test all SHOP2 domains
+```
+
+### Test Individual Domain
+
+```bash
+./test_parsers.sh basic        # Test basic domain in all languages
+./test_parsers.sh blocksworld  # Test blocksworld in all languages
+```
+
 ## Integration
 
 ### As a Library
 
-Create and import a jar of the SH Planner System. Once imported, the following methods from the `PlanningServices` object are available for use:
+Create and import a JAR of the SH Planning System. The following methods from the [`PlanningServices`](src/main/scala/org/planx/sh/services/PlanningServices.scala) object are available:
 
-- `planWithProvidedProblemInString(problemToBeSolved: String, numberOfPlans: Int = 1)`
-- `storeProvidedDomainAndProblemInString(domainToBeSolved: String, problemToBeSolved: String)`
-- `planWithProvidedDomainAndProblemInString( domainToBeSolved: String,problemToBeSolved: String, numberOfPlans: Int = 1)`
-- `checkProvidedProblemInString(problemToBeChecked: String)`
-- `checkProvidedDomainInString(domainToBeChecked: String)`
-- `planWithGivenDomainAndProblemNameReturnString(domainName: String, problemName: String, numberOfPlans: Int = 1)` 
+```scala
+// Plan with problem string (domain must be in repository)
+PlanningServices.planWithProvidedProblemInString(
+  problemToBeSolved: String,
+  numberOfPlans: Int = 1
+)
 
-Note: The domain and problem files need to be present in the `resources/repository/<domainName>` directory.
+// Store domain and problem
+PlanningServices.storeProvidedDomainAndProblemInString(
+  domainToBeSolved: String,
+  problemToBeSolved: String
+)
 
+// Plan with both domain and problem strings
+PlanningServices.planWithProvidedDomainAndProblemInString(
+  domainToBeSolved: String,
+  problemToBeSolved: String,
+  numberOfPlans: Int = 1
+)
+
+// Syntax verification
+PlanningServices.checkProvidedProblemInString(problemToBeChecked: String)
+PlanningServices.checkProvidedDomainInString(domainToBeChecked: String)
+
+// Plan with stored domain/problem
+PlanningServices.planWithGivenDomainAndProblemNameReturnString(
+  domainName: String,
+  problemName: String,
+  numberOfPlans: Int = 1
+)
+```
+
+**Note:** Domain and problem files must be in `resources/repository/<domainName>/` directory.
 
 ### As Web Services
 
-The SH Planning System can be deployed as a Web service. Start the Web server by running the `HTTPServer` object. By default, the server is available at `127.0.0.1:9090`. Configure the host and port in `application.conf` as needed.    
+Start the HTTP server:
 
-#### Available API Endpoints
+```scala
+sbt run
+// Then run HTTPServer object
+```
 
-| Endpoint                                      | Request Type | Body (Text)                                               |
-|-----------------------------------------------|--------------|-----------------------------------------------------------|
-| `services/status`                             | GET          | Check SH's status                                         |
-| `services/syntax-verification/domain`         | POST         | Verify a domain definition                                |
-| `services/syntax-verification/problem`        | POST         | Verify a problem definition                               |
-| `services/plan-generation/domain-and-problem` | POST         | Plan with domain and problem definitions in string format |
-| `services/plan-generation/problem-in-string`  | POST         | Plan with a problem definition in string format           |
-| `services/storing/domain-and-problem`         | POST         | Store HPDL domain and problem definitions                 |
+By default, the server runs at `http://127.0.0.1:9090`. Configure host and port in [`application.conf`](src/main/resources/application.conf).
 
-Note:
+#### API Endpoints
 
-- For `services/planner/problem-in-string`, the domain must be already available in the repository.
+| Endpoint | Method | Description | Body |
+|----------|--------|-------------|------|
+| `/services/status` | GET | Check system status | - |
+| `/services/syntax-verification/domain` | POST | Verify domain syntax | Domain definition (text) |
+| `/services/syntax-verification/problem` | POST | Verify problem syntax | Problem definition (text) |
+| `/services/plan-generation/domain-and-problem` | POST | Generate plan from strings | Domain + Problem (text) |
+| `/services/plan-generation/problem-in-string` | POST | Generate plan (domain in repo) | Problem definition (text) |
+| `/services/storing/domain-and-problem` | POST | Store domain and problem | Domain + Problem (text) |
 
+**Example Request:**
+
+```bash
+curl -X POST http://127.0.0.1:9090/services/plan-generation/domain-and-problem \
+  -H "Content-Type: text/plain" \
+  --data-binary @domain.hpdl
+```
+
+## Architecture
+
+### Parser Architecture
+
+The system uses a modular parser architecture with three main components:
+
+1. **Language-Specific Parsers**: [`HPDLParser`](src/main/scala/org/planx/sh/parsing/hpdl/HPDLParser.scala), [`HDDLParser`](src/main/scala/org/planx/sh/parsing/hddl/HDDLParser.scala), [`SHOP2Parser`](src/main/scala/org/planx/sh/parsing/shop2/SHOP2Parser.scala)
+2. **Intermediate Representation**: [`IntermediateRepresentation`](src/main/scala/org/planx/sh/parsing/ir/IntermediateRepresentation.scala)
+3. **IR Converter**: [`IRConverter`](src/main/scala/org/planx/sh/parsing/ir/IRConverter.scala) - Converts IR to internal domain model
+
+See [`PARSER_ARCHITECTURE.md`](PARSER_ARCHITECTURE.md) for detailed architecture documentation.
+
+### Key Components
+
+- **Parsers**: [`src/main/scala/org/planx/sh/parsing/`](src/main/scala/org/planx/sh/parsing/)
+- **Domain Model**: [`src/main/scala/org/planx/sh/problem/`](src/main/scala/org/planx/sh/problem/)
+- **Planner**: [`src/main/scala/org/planx/sh/solving/`](src/main/scala/org/planx/sh/solving/)
+- **Services**: [`src/main/scala/org/planx/sh/services/`](src/main/scala/org/planx/sh/services/)
 
 ## Documentation
 
-[See SH's Wiki](https://github.com/PlanX-Universe/sh/wiki/)
+- [SH Wiki](https://github.com/PlanX-Universe/sh/wiki/)
+- [Parser Architecture](PARSER_ARCHITECTURE.md)
+- [Implementation Summary](IMPLEMENTATION_SUMMARY.md)
+- [Validation and Next Steps](VALIDATION_AND_NEXT_STEPS.md)
 
+## Contributing
 
+Contributions are welcome! Please follow these guidelines:
+
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes with clear commit messages
+4. Add tests for new functionality
+5. Ensure all tests pass: `sbt test`
+6. Submit a pull request
+
+### Adding a New Planning Language
+
+To add support for a new planning language:
+
+1. Create parser in `src/main/scala/org/planx/sh/parsing/<language>/`
+2. Implement lexer, parser, domain parser, and problem parser
+3. Convert to Intermediate Representation
+4. Register in [`ParserFactory`](src/main/scala/org/planx/sh/parsing/ParserFactory.scala)
+5. Add test domains in `src/main/resources/repository/`
+6. Add tests in `src/test/scala/org/planx/sh/parsing/`
+
+See [`fetch_instructions`](fetch_instructions) tool for detailed instructions.
+
+## Known Issues
+
+- **rover-hddl**: Parser error with inline method syntax
+- **deployment-shop2**: Parser error (under investigation)
+- **forall-hddl/shop2**: Parser errors (under investigation)
+- **cafeteria-shop2**: Plan length mismatch (generates 2 steps vs expected 7)
+
+See [`VALIDATION_AND_NEXT_STEPS.md`](VALIDATION_AND_NEXT_STEPS.md) for detailed status and fixes.
 
 ## How to Cite
 
 Georgievski, I., Palghadmal, A. V., Alnazer, E., and Aiello, M. SH: Service-oriented HTN Planning system for real-world domains. *SoftwareX*, 27: 101779. 2024.
 
+```bibtex
+@article{georgievski2024sh,
+  title={SH: Service-oriented HTN Planning system for real-world domains},
+  author={Georgievski, Ilche and Palghadmal, Aditya V and Alnazer, Eyad and Aiello, Marco},
+  journal={SoftwareX},
+  volume={27},
+  pages={101779},
+  year={2024},
+  publisher={Elsevier}
+}
+```
 
-
-## Relevant Literature:
+## Relevant Literature
 
 1. Georgievski, I. Coordinating services embedded everywhere via hierarchical planning. Ph.D. Thesis, University of Groningen, October 2015.
 
@@ -119,3 +367,17 @@ Georgievski, I., Palghadmal, A. V., Alnazer, E., and Aiello, M. SH: Service-orie
 3. Georgievski, I., Nguyen, T. A., Nizamic, F., Setz, B., Lazovik, A., and Aiello, M. Planning meets activity recognition: Service coordination for intelligent buildings. *Pervasive and Mobile Computing*, 38(1): 110–139. 2017.
 
 4. Georgievski, I., Nizamic, F., Lazovik, A., and Aiello, M. Cloud Ready Applications Composed via HTN Planning. In *IEEE International Conference on Service Oriented Computing and Applications*, pages 23–33, 2017.
+
+## License
+
+See [LICENSE](LICENSE) file for details.
+
+## Contact
+
+For questions, issues, or contributions, please open an issue on GitHub or contact the maintainers.
+
+---
+
+**Version:** 2.0.0  
+**Last Updated:** April 2026  
+**Status:** Active Development

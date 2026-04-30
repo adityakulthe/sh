@@ -68,11 +68,19 @@ class HDDLProblemParser extends HDDLParser with Logging {
   // HTN definition (HDDL uses :htn instead of :goal-tasks)
   lazy val htn_def = "(" ~> ":htn" ~> htn_body <~ ")"
   
-  lazy val htn_body = (":parameters" ~> "(" ~> ")" ~> ":ordered-subtasks" | ":ordered-tasks" | ":subtasks" | ":tasks") ~> task_list ^^ {
-    case tl => tl
-  } | (":ordered-subtasks" | ":ordered-tasks" | ":subtasks" | ":tasks") ~> task_list ^^ {
-    case tl => tl
+  lazy val htn_body = (":parameters" ~> "(" ~> ")" ~> htn_ordering ~ rep(tl)) ^^ {
+    case o ~ tasks => o match {
+      case ":ordered-subtasks" | ":ordered-tasks" => sh.problem.TaskList("sequence", tasks)
+      case ":subtasks" | ":tasks" => sh.problem.TaskList("unordered", tasks)
+    }
+  } | (htn_ordering ~ rep(tl)) ^^ {
+    case o ~ tasks => o match {
+      case ":ordered-subtasks" | ":ordered-tasks" => sh.problem.TaskList("sequence", tasks)
+      case ":subtasks" | ":tasks" => sh.problem.TaskList("unordered", tasks)
+    }
   }
+  
+  lazy val htn_ordering = ":ordered-subtasks" | ":ordered-tasks" | ":subtasks" | ":tasks"
 }
 
 object HDDLProblemParser extends HDDLProblemParser {

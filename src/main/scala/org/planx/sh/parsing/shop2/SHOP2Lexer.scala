@@ -88,12 +88,12 @@ class SHOP2Lexer extends StdLexical with SHOP2Tokens {
 
   override def token: Parser[Token] = {
     (
-      regex("""[a-z|A-Z|_][a-z|A-Z|\-|_|?|!|0-9|]*""".r)                            ^^ { case x => process(x) }
-        | regex("""[?][a-z|A-Z|\-|_|?|!|0-9|]*""".r)                                ^^ { case x => VarIdLit(x) }
+      delim  // Parse delimiters FIRST (including ! and !!)
+        | regex("""[a-z|A-Z|_][a-z|A-Z|\-|_|0-9|]*""".r)                            ^^ { case x => process(x) }  // Removed ! from name pattern
+        | regex("""[?][a-z|A-Z|\-|_|0-9|]*""".r)                                ^^ { case x => VarIdLit(x) }  // Removed ! from variable pattern
         | regex("""(\+|-)?([0-9]*)(((\.)?[0-9]*(e|E)(\+|-)?[0-9]+)|(\.[0-9]+))""".r) ^^ { case x => FloatLit(x) }
         | regex("""(\+|-)?[0-9]+""".r)                                               ^^ { case x => IntLit(x) }
-        | delim
-        | regex("""[a-z|A-Z|\-|_|?|!|0-9|]*""".r)                                ^^ { case x => OpIdLit(x) }
+        | regex("""[a-z|A-Z|\-|_|0-9|]*""".r)                                ^^ { case x => OpIdLit(x) }
         | EofCh ^^^ EOF
       )
   }

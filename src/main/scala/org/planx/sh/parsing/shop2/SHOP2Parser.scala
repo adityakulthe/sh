@@ -57,19 +57,29 @@ trait SHOP2Parser extends StdTokenParsers with ImplicitConversions with Expressi
     | "(" ~> ")" ^^ {_ => TaskList("sequence", List())}
   )
   
-  lazy val task_element = immediate_task | simple_task_atom | task_atom | task_list
+  lazy val task_element = immediate_task | primitive_task | simple_task_atom | task_atom | task_list
   lazy val task_atom = "(" ~> name ~ terms <~ ")" ^^ {case n ~ t => Predicate(n, t)}
   lazy val simple_task_atom = "(" ~> name <~ ")" ^^ {case n => Predicate(n)}
   
+  // Primitive tasks - marked with single !
+  // The ! is just a syntactic marker - don't include it in the predicate name
+  lazy val primitive_task = (
+    "(" ~> "!" ~> name ~ opt(terms) <~ ")" ^^ {
+      case n ~ Some(t) => Predicate(n, t)  // Don't include ! prefix
+      case n ~ None => Predicate(n, List())
+    }
+  )
+  
   // Immediate tasks (anti-interleaving) - marked with :immediate or !!
+  // The ! is just a syntactic marker - don't include it in the predicate name
   lazy val immediate_task = (
     "(" ~> ":immediate" ~> name ~ opt(terms) <~ ")" ^^ {
-      case n ~ Some(t) => Predicate("!" + n, t)  // Mark as immediate with ! prefix
-      case n ~ None => Predicate("!" + n, List())
+      case n ~ Some(t) => Predicate(n, t)  // Don't include ! prefix
+      case n ~ None => Predicate(n, List())
     }
     | "(" ~> "!!" ~> name ~ opt(terms) <~ ")" ^^ {
-      case n ~ Some(t) => Predicate("!" + n, t)  // Alternative syntax
-      case n ~ None => Predicate("!" + n, List())
+      case n ~ Some(t) => Predicate(n, t)  // Don't include ! prefix
+      case n ~ None => Predicate(n, List())
     }
   )
 
@@ -89,7 +99,7 @@ trait SHOP2Parser extends StdTokenParsers with ImplicitConversions with Expressi
       for (dv <- dvars) if(dv.name.equals(Symbol(v))) r = dv
 
       if(!r.name.equals(Symbol("-1"))) r
-      else Var(Symbol(v))
+      else Var(Symbol(v), "object")  // SHOP2 doesn't have types, use default "object" type
     }} |
     number ^^ {n => Number(n.toDouble)} |
     f_exp_f_head
@@ -107,17 +117,9 @@ trait SHOP2Parser extends StdTokenParsers with ImplicitConversions with Expressi
         solving.Function(fs, t)
       )
 
-      var typeExpr: List[Expression] = List()
-      for(arg <- f.args)
-        arg match {
-          case a: Var =>
-            for(tm <- t) {
-              if(f.args.indexOf(arg) == t.indexOf(tm))
-                typeExpr = (a._type -> tm) :: typeExpr
-            }
-        }
-
-      solving.Function(fs, t, f.returnType, typeExpr)
+      // SHOP2 is untyped - don't add type expressions to functions
+      // Just create the function with terms and return type, no type constraints
+      solving.Function(fs, t, f.returnType, List())
     }
     case fs ~ None => {
       val f = (for {

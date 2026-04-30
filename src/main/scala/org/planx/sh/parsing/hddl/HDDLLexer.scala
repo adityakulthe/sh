@@ -110,6 +110,8 @@ class HDDLLexer extends StdLexical with HDDLTokens {
     ":fluents",
     ":numeric-fluents",
     ":derived-predicates",
+    ":hierarchy",
+    ":method-preconditions",
     ":predicates",
     ":functions",
     ":types",

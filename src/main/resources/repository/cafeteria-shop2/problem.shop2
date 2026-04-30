@@ -66,7 +66,9 @@
     (turned s1g8)
 
     ; regular lamps
+    ; (turned s1h2)
     (turned s1g4)
+    ; (turned s1h6)
 
     (presence a5)
     (presence a2)

@@ -1,6 +1,22 @@
 (defproblem exemplary-problem rover
   (
     ; State - initial facts
+    ; Type predicates
+    (rover rover0)
+    (waypoint waypoint0)
+    (waypoint waypoint1)
+    (waypoint waypoint2)
+    (waypoint waypoint3)
+    (store rover0store)
+    (lander general)
+    (camera camera0)
+    (camera camera1)
+    (objective objective0)
+    (objective objective1)
+    (mode colour)
+    (mode high_res)
+    (mode low_res)
+    
     (visible waypoint0 waypoint1)
     (visible waypoint1 waypoint0)
     (visible waypoint1 waypoint2)

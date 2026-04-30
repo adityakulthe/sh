@@ -75,7 +75,9 @@ trait HPDLParser extends StdTokenParsers with ImplicitConversions with Expressio
       val f = (for {
         dfunction <- dfunctions
         if(fs.equals(dfunction.name) & t.size == dfunction.args.size)
-      } yield dfunction).head
+      } yield dfunction).headOption.getOrElse(
+        solving.Function(fs, t)
+      )
 
       var typeExpr: List[Expression] = List()
       for(arg <- f.args)
@@ -93,7 +95,9 @@ trait HPDLParser extends StdTokenParsers with ImplicitConversions with Expressio
       val f = (for {
         dfunction <- dfunctions
         if(fs.equals(dfunction.name) & dfunction.args.size == 0)
-      } yield dfunction).head
+      } yield dfunction).headOption.getOrElse(
+        solving.Function(fs, List())
+      )
       solving.Function(fs, List(), f.returnType)
     }
   }

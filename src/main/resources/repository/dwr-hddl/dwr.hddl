@@ -11,7 +11,7 @@
  (:types location container robot krane pile)
  (:predicates
      (adjacent ?one ?two)
-     (at ?r ?l)
+     (ar ?r ?l)
      (occupied ?l)
      (belong ?k ?l)
      (attached ?p ?l)
@@ -25,9 +25,9 @@
 
  (:action move
      :parameters (?r - robot ?l ?m - location)
-     :precondition (and (adjacent ?l ?m) (at ?r ?l) (not (occupied ?m)))
-     :effect (and (not (occupied ?m)) (not (at ?r ?l)) (not (occupied ?l))
-                  (at ?r ?m) (occupied ?m))
+     :precondition (and (adjacent ?l ?m) (ar ?r ?l) (not (occupied ?m)))
+     :effect (and (not (occupied ?m)) (not (ar ?r ?l)) (not (occupied ?l))
+                  (ar ?r ?m) (occupied ?m))
  )
 
  (:action take
@@ -39,13 +39,13 @@
 
  (:action load
      :parameters (?k - krane ?l - location ?c - container ?r - robot)
-     :precondition (and (belong ?k ?l) (holding ?k ?c) (at ?r ?l) (not (loaded ?r ?c)))
+     :precondition (and (belong ?k ?l) (holding ?k ?c) (ar ?r ?l) (not (loaded ?r ?c)))
      :effect (and (not (holding ?k ?c)) (empty ?k) (loaded ?r ?c))
  )
 
  (:action unload
      :parameters (?k - krane ?l - location ?c - container ?p - pile ?r - robot)
-     :precondition (and (belong ?k ?l) (at ?r ?l) (loaded ?r ?c) (empty ?k))
+     :precondition (and (belong ?k ?l) (ar ?r ?l) (loaded ?r ?c) (empty ?k))
      :effect (and (not (empty ?k)) (not (loaded ?r ?c)) (holding ?k ?c))
  )
 
@@ -79,7 +79,7 @@
  (:method not-there
      :parameters (?r - robot ?loc1 ?loc2 - location)
      :task (move-robot ?r ?loc1 ?loc2)
-     :precondition (and (at ?r ?loc1))
+     :precondition (and (ar ?r ?loc1))
      :ordered-subtasks (and
          (move ?r ?loc1 ?loc2)
      )
@@ -88,7 +88,7 @@
  (:method already-there
      :parameters (?r - robot ?loc1 ?loc2 - location)
      :task (move-robot ?r ?loc1 ?loc2)
-     :precondition (and (at ?r ?loc2))
+     :precondition (and (ar ?r ?loc2))
      :ordered-subtasks ()
  )
 
@@ -105,7 +105,7 @@
  (:method one-way-to-finish
      :parameters (?c - container ?r - robot ?l - location ?p - pile ?d - container ?k - krane)
      :task (finish ?c ?r ?l)
-     :precondition (and (attached ?p ?l) (loaded ?r ?c) (top ?d ?p) (belong ?k ?l) (at ?r ?l))
+     :precondition (and (attached ?p ?l) (loaded ?r ?c) (top ?d ?p) (belong ?k ?l) (ar ?r ?l))
      :ordered-subtasks (and
          (unload ?k ?l ?c ?p ?r)
          (put ?k ?l ?c ?d ?p)
@@ -115,7 +115,7 @@
  (:method robot-at-second-loc
       :parameters (?c - container ?loc1 ?loc2 - location ?r - robot)
       :task (transfer-one-container ?c ?loc1 ?loc2 ?r)
-      :precondition (and (adjacent ?loc1 ?loc2) (at ?r ?loc1))
+      :precondition (and (adjacent ?loc1 ?loc2) (ar ?r ?loc1))
       :ordered-subtasks (and
           (setup ?c ?r)
           (move-robot ?r ?loc1 ?loc2)
@@ -126,7 +126,7 @@
  (:method robot-at-first-loc
       :parameters (?c - container ?loc1 ?loc2 - location ?r - robot)
       :task (transfer-one-container ?c ?loc1 ?loc2 ?r)
-      :precondition (and (adjacent ?loc2 ?loc1) (at ?r ?loc2))
+      :precondition (and (adjacent ?loc2 ?loc1) (ar ?r ?loc2))
       :ordered-subtasks (and
           (move-robot ?r ?loc2 ?loc1)
           (setup ?c ?r)

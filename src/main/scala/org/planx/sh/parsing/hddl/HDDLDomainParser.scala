@@ -22,16 +22,34 @@ class HDDLDomainParser extends HDDLParser with ExpressionConversions with Loggin
 
   lazy val domain = "(" ~> "define" ~> domain_name ~ require_def ~ types_def ~ predicates_def ~ functions_def ~ structure_def <~ ")" ^^ {
     case dn ~ rd ~ td ~ pd ~ fd ~ sd => {
-      val tasks: Set[(DomainTask, List[DomainMethod])] = Set()
+      val tasks: scala.collection.mutable.Map[String, (DomainTask, List[DomainMethod])] = scala.collection.mutable.Map()
       val operators: Set[DomainOperator] = Set()
       val axioms: Set[Axiom] = Set()
       for (element <- sd) element match {
-        case t: (DomainTask, List[DomainMethod]) => tasks.update(t, true)
+        case t: (DomainTask, List[DomainMethod]) => {
+          val taskName = t._1.name
+          // Merge methods for the same task
+          if (tasks.contains(taskName)) {
+            val existing = tasks(taskName)
+            tasks(taskName) = (existing._1, existing._2 ::: t._2)
+          } else {
+            tasks(taskName) = t
+          }
+        }
         case o: DomainOperator => operators.update(o, true)
         case a: Axiom => axioms.update(a, true)
       }
 
-      Domain(dn, rd, td, pd, fd, operators.toList.reverse, tasks.toList, axioms.toList)
+      // Debug output
+      info(s"[HDDL Domain] Parsed ${operators.size} operators:")
+      operators.foreach(op => info(s"  Operator: ${op.name} with ${op.parameters.size} parameters"))
+      info(s"[HDDL Domain] Parsed ${tasks.size} tasks:")
+      tasks.foreach { case (taskName, (task, methods)) =>
+        info(s"  Task: ${task.name} with ${task.parameters.size} parameters and ${methods.size} methods")
+        methods.foreach(m => info(s"    Method: ${m.name}, precondition: ${m.precondition}"))
+      }
+
+      Domain(dn, rd, td, pd, fd, operators.toList.reverse, tasks.values.toList, axioms.toList)
     }
   }
 
@@ -125,7 +143,7 @@ class HDDLDomainParser extends HDDLParser with ExpressionConversions with Loggin
 
   // Structure definition: actions, tasks, methods, constraints
   lazy val structure_def: Parser[List[Any]] = rep1(element)
-  lazy val element = action_def | task_def | derived_def | constraint_def
+  lazy val element = action_def | task_def | method_def | derived_def | constraint_def
 
   // Action definition
   lazy val action_def = "(" ~> ":action" ~> name ~ parameters_def ~ action_body <~ ")" ^^ {
@@ -253,7 +271,7 @@ class HDDLDomainParser extends HDDLParser with ExpressionConversions with Loggin
     case None => 0.0
   }
 
-  // Task definition (HDDL-specific)
+  // Task definition (HDDL-specific) - supports both inline methods and standalone task declarations
   lazy val task_def = "(" ~> ":task" ~> name ~ parameters_def ~ task_body <~ ")" ^^ {
     case tn ~ pd ~ tb => {
       val params = pd.flatten
@@ -270,7 +288,31 @@ class HDDLDomainParser extends HDDLParser with ExpressionConversions with Loggin
     }
   }
   
-  lazy val task_body = rep1(method)
+  // Task body can be empty (for standalone task declarations) or contain inline methods
+  lazy val task_body = rep(method)
+
+  // Top-level method definition (HDDL-specific) - for methods defined separately from tasks
+  lazy val method_def = "(" ~> ":method" ~> name ~ parameters_def ~ method_task ~ pre_def ~ opt(method_constraints) ~ tasks <~ ")" ^^ {
+    case mn ~ pd ~ mt ~ pre ~ mc ~ tl => {
+      val params = pd.flatten
+      val precondition = pre match {
+        case a: ExpressionNil => createExpressionAnd(params map (p => (p._type -> p)))
+        case _ => createExpressionAnd(pre :: (params map (p => (p._type -> p))))
+      }
+      
+      // Extract task name and arguments from method_task predicate
+      val taskPred = mt.asInstanceOf[Predicate]
+      val taskName = taskPred.name
+      val taskArgs = taskPred.arguments.collect { case v: Var => v }
+      
+      (DomainTask(taskName, taskArgs),
+        List(problem.DomainMethod(mn, precondition, tl))
+      )
+    }
+  }
+  
+  // Method task reference (e.g., ":task (do_put_on ?x ?y)")
+  lazy val method_task = ":task" ~> atomic_formula
 
   // Method definition (HDDL-specific) with optional constraints
   lazy val method: Parser[(String, Expression, TaskList)] = "(" ~> ":method" ~> opt(name) ~ pre_def ~ opt(method_constraints) ~ tasks <~ ")" ^^ {
@@ -354,7 +396,7 @@ object HDDLDomainParser extends HDDLDomainParser {
 
   def processDomainInputStreamToObject(is: InputStream) = parseInputStreamToObject(is) match {
     case d: Domain => d
-    case a => throw new RuntimeException(Messaging.printPlanningSystemMessage + "HDDL domain processing failed.")
+    case a => throw new RuntimeException(Messaging.printPlanningSystemMessage + s"HDDL domain processing failed. Got: ${a.getClass.getName}")
   }
 
   def processDomainFileToObject(file: String) = parseFileToObject(file) match {

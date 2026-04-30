@@ -50,12 +50,15 @@ trait HDDLParser extends StdTokenParsers with ImplicitConversions with Expressio
         case "sequence" => TaskList("sequence", ta)
         case "ordered-subtasks" => TaskList("sequence", ta)
         case "subtasks" => TaskList("unordered", ta)
+        case "ordered-tasks" => TaskList("sequence", ta)
+        case "tasks" => TaskList("unordered", ta)
+        case "and" => TaskList("sequence", ta)  // HDDL uses 'and' for ordered tasks
       }
     }
     | "(" ~> ")" ^^ {_ => TaskList("sequence", List())}
   )
   
-  lazy val ordering = "sequence" | "unordered" | "ordered-subtasks" | "subtasks" | "ordered-tasks" | "tasks"
+  lazy val ordering = "sequence" | "unordered" | "ordered-subtasks" | "subtasks" | "ordered-tasks" | "tasks" | "and"
   lazy val task_atom = "(" ~> name ~ terms <~ ")" ^^ {case n ~ t => Predicate(n, t)}
   lazy val simple_task_atom = "(" ~> name <~ ")" ^^ {case n => Predicate(n)}
 
@@ -91,7 +94,9 @@ trait HDDLParser extends StdTokenParsers with ImplicitConversions with Expressio
       val f = (for {
         dfunction <- dfunctions
         if(fs.equals(dfunction.name) & t.size == dfunction.args.size)
-      } yield dfunction).head
+      } yield dfunction).headOption.getOrElse(
+        solving.Function(fs, t)
+      )
 
       var typeExpr: List[Expression] = List()
       for(arg <- f.args)
@@ -109,7 +114,9 @@ trait HDDLParser extends StdTokenParsers with ImplicitConversions with Expressio
       val f = (for {
         dfunction <- dfunctions
         if(fs.equals(dfunction.name) & dfunction.args.size == 0)
-      } yield dfunction).head
+      } yield dfunction).headOption.getOrElse(
+        solving.Function(fs, List())
+      )
       solving.Function(fs, List(), f.returnType)
     }
   }
