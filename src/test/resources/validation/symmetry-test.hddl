@@ -1,0 +1,37 @@
+; Symmetry Breaking Optimization Validation Domain
+; Tests search width reduction with identical objects
+
+(define (domain symmetry-test)
+ (:requirements :hierarchy)
+ (:predicates
+     (package-ready)
+     (truck-available)
+     (delivered)
+ )
+
+ (:action drive
+     :parameters ()
+     :precondition (truck-available)
+     :effect (truck-available)
+ )
+
+ (:action load
+     :parameters ()
+     :precondition (and (package-ready) (truck-available))
+     :effect (package-ready)
+ )
+
+ (:action unload
+     :parameters ()
+     :precondition (package-ready)
+     :effect (delivered)
+ )
+
+ (:task deliver-package
+     :parameters ()
+     (:method use-truck
+         :precondition (and (package-ready) (truck-available))
+         :ordered-subtasks (and (load) (drive) (unload))
+     )
+ )
+)

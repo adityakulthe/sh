@@ -1,0 +1,44 @@
+; Pullup Optimization Validation Domain
+; Tests dead branch detection and removal
+
+(define (domain pullup-test)
+ (:requirements :negative-preconditions :typing :hierarchy)
+ (:types location)
+ (:predicates
+     (has-key)
+     (door-locked)
+     (door-open)
+ )
+
+ (:action unlock-door
+     :parameters ()
+     :precondition (and (has-key) (door-locked))
+     :effect (and (not (door-locked)) (door-open))
+ )
+
+ (:action break-door
+     :parameters ()
+     :precondition (door-locked)
+     :effect (door-open)
+ )
+
+ (:task open-door
+     :parameters ()
+     (:method use-key
+         :precondition (has-key)
+         :ordered-subtasks (and (unlock-door))
+     )
+     (:method impossible-contradiction
+         :precondition (and (has-key) (not (has-key)))
+         :ordered-subtasks (and (break-door))
+     )
+     (:method impossible-missing-pred
+         :precondition (nonexistent-predicate)
+         :ordered-subtasks (and (break-door))
+     )
+     (:method impossible-double-negation
+         :precondition (and (door-locked) (not (door-locked)))
+         :ordered-subtasks (and (break-door))
+     )
+ )
+)

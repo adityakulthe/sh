@@ -1,0 +1,46 @@
+; Look-ahead Optimization Validation Domain
+; Tests inevitable refinement detection
+
+(define (domain lookahead-test)
+ (:requirements :hierarchy :negative-preconditions)
+ (:predicates
+     (battery-charged)
+     (goal-achieved)
+ )
+
+ (:action move
+     :parameters ()
+     :precondition (battery-charged)
+     :effect (goal-achieved)
+ )
+
+ (:action achieve-goal-action
+     :parameters ()
+     :precondition ()
+     :effect (goal-achieved)
+ )
+
+ (:task achieve-goal
+     :parameters ()
+     (:method only-viable-way
+         :precondition (battery-charged)
+         :ordered-subtasks (and (move) (achieve-goal-action))
+     )
+     (:method impossible-way
+         :precondition (never-true)
+         :ordered-subtasks (and (achieve-goal-action))
+     )
+     (:method contradictory-way
+         :precondition (and (battery-charged) (not (battery-charged)))
+         :ordered-subtasks (and (achieve-goal-action))
+     )
+ )
+
+ (:task prepare-robot
+     :parameters ()
+     (:method charge-battery
+         :precondition ()
+         :ordered-subtasks ()
+     )
+ )
+)

@@ -2,6 +2,7 @@ package org.planx.sh.parsing.ir
 
 import org.planx.sh.problem._
 import org.planx.sh.solving._
+import org.planx.sh.optimization.{OptimizationPipeline, OptimizationConfig}
 
 /**
  * Intermediate Representation (IR) for hierarchical planning languages.
@@ -39,11 +40,22 @@ case class IRDomain(
   
   /**
    * Apply optimizations to the IR before converting to SH
+   *
+   * This method applies the complete HTN optimization cascade:
+   * Phase 1: Patterns → Typredicate → Warp
+   * Phase 2: Pullup → Landmarks
+   * Phase 3: Look-ahead → Symmetry Breaking
+   * Phase 4: Dejavu → Wise
    */
   def optimize: IRDomain = {
-    // Placeholder for optimization transformations
-    // Can add: action schema splitting, domain model configuration, etc.
-    this
+    optimize(OptimizationConfig.default)
+  }
+  
+  /**
+   * Apply optimizations with custom configuration
+   */
+  def optimize(config: OptimizationConfig): IRDomain = {
+    OptimizationPipeline.optimize(this, config)
   }
 }
 
@@ -186,6 +198,16 @@ case class IRNot(expr: IRExpression) extends IRExpression {
 
 case class IRNil() extends IRExpression {
   def toSHExpression: Expression = ExpressionNil()
+}
+
+case class IRImply(antecedent: IRExpression, consequent: IRExpression) extends IRExpression {
+  def toSHExpression: Expression = {
+    // Imply(A, B) is equivalent to (NOT A) OR B
+    ExpressionOr(
+      ExpressionNot(antecedent.toSHExpression),
+      consequent.toSHExpression
+    )
+  }
 }
 
 // Effect IR
