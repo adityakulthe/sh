@@ -152,8 +152,27 @@ class SHOP2DomainParser extends SHOP2Parser with ExpressionConversions with Logg
   lazy val delete_list = "(" ~> rep(atomic_formula) <~ ")" | "(" ~> ")" ^^ {_ => List()}
   lazy val add_list = "(" ~> rep(atomic_formula) <~ ")" | "(" ~> ")" ^^ {_ => List()}
   
-  // Precondition elements can include logical operators, negation, external calls, and atomic formulas
-  lazy val precondition_element: Parser[Any] = or_formula | and_formula | negated_formula | external_call | atomic_formula
+  // Precondition elements can include logical operators, negation, quantifiers, external calls, and atomic formulas
+  lazy val precondition_element: Parser[Any] =
+    or_formula | and_formula | negated_formula | forall_formula | imply_formula | external_call | atomic_formula
+
+  private def toExpression(elem: Any): Expression = elem match {
+    case p: Predicate => ExpressionAtomic(p.name, Bindable(p.arguments))
+    case e: Expression => e
+    case _ => ExpressionNil()
+  }
+
+  // Forall formula: (forall (?v...) precondition-element...)
+  lazy val forall_formula: Parser[Expression] = "(" ~> "forall" ~> ("(" ~> rep(variable) <~ ")") ~ rep1(precondition_element) <~ ")" ^^ {
+    case _ ~ elems =>
+      val exprs = elems.map(toExpression)
+      if (exprs.isEmpty) ExpressionNil() else createExpressionAnd(exprs)
+  }
+
+  // Imply formula: (imply antecedent consequent)
+  lazy val imply_formula: Parser[Expression] = "(" ~> "imply" ~> precondition_element ~ precondition_element <~ ")" ^^ {
+    case ant ~ cons => ExpressionOr(ExpressionNot(toExpression(ant)), toExpression(cons))
+  }
   
   // Or formula: (or precondition-element...)
   lazy val or_formula = "(" ~> "or" ~> rep(precondition_element) <~ ")" ^^ {
@@ -264,8 +283,7 @@ class SHOP2DomainParser extends SHOP2Parser with ExpressionConversions with Logg
   lazy val method_precondition = "(" ~> rep(precondition_element) <~ ")" ^^ {
     case preds => if (preds.isEmpty) ExpressionNil() else createExpressionAnd(preds.collect {
       case p: Predicate => p.name -> p.arguments
-      case ec: ExpressionComparison => ec
-      case en: ExpressionNot => en  // Handle negated formulas
+      case e: Expression => e
     })
   } | "(" ~> ")" ^^ {_ => ExpressionNil()}
   
@@ -336,18 +354,24 @@ class SHOP2DomainParser extends SHOP2Parser with ExpressionConversions with Logg
 object SHOP2DomainParser extends SHOP2DomainParser {
   private def parseStringToObject(input: String) = {
     info(Messaging.printPlanningSystemMessage + "Processing the SHOP2 domain specification.")
-    val lexicalInput = new lexical.Scanner(input)
-    phrase(domain)(lexicalInput) match {
-      case Success(result, _) => {
+    val parser = new SHOP2DomainParser
+    val lexicalInput = new parser.lexical.Scanner(input)
+    parser.phrase(parser.domain)(lexicalInput) match {
+      case parser.Success(result, _) => {
         info(Messaging.printPlanningSystemMessage + "The SHOP2 domain specification is correctly processed.")
         Some(result).get
       }
-      case Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
-      case Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
+      case parser.Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
+      case parser.Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
     }
   }
 
-  private def parseFileToObject(file: String) = parseStringToObject(fromFile(file).mkString)
+  private def readFile(file: String): String = {
+    val src = fromFile(file)
+    try src.mkString finally src.close()
+  }
+
+  private def parseFileToObject(file: String) = parseStringToObject(readFile(file))
 
   private def parseInputStreamToObject(is: InputStream) = parseStringToObject(fromInputStream(is).mkString)
 
@@ -372,13 +396,14 @@ object SHOP2DomainParser extends SHOP2DomainParser {
 
   def checkDomainStringSyntax(input: String) = {
     info(Messaging.printPlanningSystemMessage + "Processing the SHOP2 domain specification.")
-    phrase(domain)(new lexical.Scanner(input)) match {
-      case Success(result, _) => info(Messaging.printPlanningSystemMessage + "The SHOP2 domain specification is correctly formulated.")
-      case Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
-      case Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
+    val parser = new SHOP2DomainParser
+    parser.phrase(parser.domain)(new parser.lexical.Scanner(input)) match {
+      case parser.Success(result, _) => info(Messaging.printPlanningSystemMessage + "The SHOP2 domain specification is correctly formulated.")
+      case parser.Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
+      case parser.Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
     }
   }
 
-  def checkDomainFileSyntax(file: String) = checkDomainStringSyntax(fromFile(file).mkString)
+  def checkDomainFileSyntax(file: String) = checkDomainStringSyntax(readFile(file))
 }
 

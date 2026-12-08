@@ -138,20 +138,32 @@ object DejavuOptimization {
     recursionStack -= taskName
   }
   
+  private def containsPredicate(expr: IRExpression, name: String): Boolean = expr match {
+    case IRAtomic(predName, _) => predName == name
+    case IRAnd(left, right) => containsPredicate(left, name) || containsPredicate(right, name)
+    case IROr(left, right) => containsPredicate(left, name) || containsPredicate(right, name)
+    case IRNot(inner) => containsPredicate(inner, name)
+    case IRImply(ant, cons) => containsPredicate(ant, name) || containsPredicate(cons, name)
+    case _ => false
+  }
+
   /**
    * Insert visit markers for tasks involved in cycles
    */
   private def insertVisitMarkers(domain: IRDomain, cycles: List[Cycle]): IRDomain = {
     // Collect all tasks involved in cycles
     val cyclicTasks = cycles.flatMap(_.tasks).toSet
+    val existingPredNames = domain.predicates.map(_.name).toSet
     
-    // Add visit/unvisit predicates to domain
-    val visitPredicates = cyclicTasks.map { taskName =>
-      IRPredicate(
-        name = s"visited-${taskName}",
-        parameters = List(IRParameter("task-id", ""))  // Empty type = untyped
-      )
-    }.toList
+    // Add visit/unvisit predicates to domain only if not already declared
+    val visitPredicates = cyclicTasks
+      .filterNot(taskName => existingPredNames.contains(s"visited-${taskName}"))
+      .map { taskName =>
+        IRPredicate(
+          name = s"visited-${taskName}",
+          parameters = List(IRParameter("task-instance-id", ""))  // Empty type = untyped
+        )
+      }.toList
     
     // Update tasks to include visit markers
     val updatedTasks = domain.tasks.map { task =>
@@ -172,35 +184,45 @@ object DejavuOptimization {
    * Insert visit markers in a single task
    */
   private def insertVisitMarkersInTask(task: IRTask): IRTask = {
+    val visitPredName = s"visited-${task.name}"
+    val markVisitedName = s"mark-visited-${task.name}"
     val updatedMethods = task.methods.map { method =>
-      // Add visit check to precondition
-      val visitCheckPrecondition = IRNot(
-        IRAtomic(
-          s"visited-${task.name}",
-          List(IRVariable("task-instance-id", ""))  // Empty type = untyped
+      // Add visit check to precondition only if not already present
+      val updatedPrecondition = if (containsPredicate(method.precondition, visitPredName)) {
+        method.precondition
+      } else {
+        val visitCheckPrecondition = IRNot(
+          IRAtomic(
+            visitPredName,
+            List(IRVariable("task-instance-id", ""))  // Empty type = untyped
+          )
         )
-      )
-      
-      val updatedPrecondition = method.precondition match {
-        case IRNil() => visitCheckPrecondition
-        case existing => IRAnd(existing, visitCheckPrecondition)
+        method.precondition match {
+          case IRNil() => visitCheckPrecondition
+          case existing => IRAnd(existing, visitCheckPrecondition)
+        }
       }
       
-      // Add visit marker to task list (as first task)
-      val visitMarkerTask = IRTaskAtom(
-        s"mark-visited-${task.name}",
-        List(IRVariable("task-instance-id", "identifier"))
-      )
-      
-      // Add unvisit marker to task list (as last task)
-      val unvisitMarkerTask = IRTaskAtom(
-        s"mark-unvisited-${task.name}",
-        List(IRVariable("task-instance-id", "identifier"))
-      )
-      
-      val updatedTaskList = method.taskList.copy(
-        tasks = visitMarkerTask :: (method.taskList.tasks :+ unvisitMarkerTask)
-      )
+      // Add visit/unvisit marker tasks only if not already present
+      val alreadyMarked = method.taskList.tasks.exists {
+        case IRTaskAtom(name, _) => name == markVisitedName
+        case _ => false
+      }
+      val updatedTaskList = if (alreadyMarked) {
+        method.taskList
+      } else {
+        val visitMarkerTask = IRTaskAtom(
+          markVisitedName,
+          List(IRVariable("task-instance-id", "identifier"))
+        )
+        val unvisitMarkerTask = IRTaskAtom(
+          s"mark-unvisited-${task.name}",
+          List(IRVariable("task-instance-id", "identifier"))
+        )
+        method.taskList.copy(
+          tasks = visitMarkerTask :: (method.taskList.tasks :+ unvisitMarkerTask)
+        )
+      }
       
       method.copy(
         precondition = updatedPrecondition,
@@ -215,7 +237,8 @@ object DejavuOptimization {
    * Add memoization support to the domain
    */
   private def addMemoizationSupport(domain: IRDomain, cycles: List[Cycle]): IRDomain = {
-    // Add memoization predicates
+    val existingPredNames = domain.predicates.map(_.name).toSet
+    // Add memoization predicates only if not already present
     val memoPredicates = List(
       IRPredicate(
         name = "failed-unification",
@@ -231,7 +254,7 @@ object DejavuOptimization {
           IRParameter("binding-hash", "")  // Empty type = untyped
         )
       )
-    )
+    ).filterNot(p => existingPredNames.contains(p.name))
     
     // Update methods to check memoization cache
     val updatedTasks = domain.tasks.map { task =>
@@ -249,23 +272,27 @@ object DejavuOptimization {
    */
   private def addMemoizationToTask(task: IRTask): IRTask = {
     val updatedMethods = task.methods.map { method =>
-      // Add memoization check to precondition
-      val memoCheckPrecondition = IRNot(
-        IRAtomic(
-          "failed-unification",
-          List(
-            IRConstant(task.name),
-            IRVariable("binding-hash", "identifier")
+      if (containsPredicate(method.precondition, "failed-unification")) {
+        method
+      } else {
+        // Add memoization check to precondition
+        val memoCheckPrecondition = IRNot(
+          IRAtomic(
+            "failed-unification",
+            List(
+              IRConstant(task.name),
+              IRVariable("binding-hash", "identifier")
+            )
           )
         )
-      )
-      
-      val updatedPrecondition = method.precondition match {
-        case IRNil() => memoCheckPrecondition
-        case existing => IRAnd(existing, memoCheckPrecondition)
+        
+        val updatedPrecondition = method.precondition match {
+          case IRNil() => memoCheckPrecondition
+          case existing => IRAnd(existing, memoCheckPrecondition)
+        }
+        
+        method.copy(precondition = updatedPrecondition)
       }
-      
-      method.copy(precondition = updatedPrecondition)
     }
     
     task.copy(methods = updatedMethods)
@@ -276,36 +303,37 @@ object DejavuOptimization {
    */
   def generateVisitMarkerOperators(domain: IRDomain, cycles: List[Cycle]): List[IROperator] = {
     val cyclicTasks = cycles.flatMap(_.tasks).toSet
+    val existingOpNames = domain.operators.map(_.name).toSet
     
     cyclicTasks.flatMap { taskName =>
       List(
         // Mark visited operator
         IROperator(
           name = s"mark-visited-${taskName}",
-          parameters = List(IRParameter("task-id", "")),  // Empty type = untyped
+          parameters = List(IRParameter("task-instance-id", "")),  // Empty type = untyped
           precondition = IRNil(),
           addEffects = List(IRAdd(IRPredicate(
             s"visited-${taskName}",
-            List(IRParameter("task-id", ""))
+            List(IRParameter("task-instance-id", ""))
           ))),
           deleteEffects = List.empty
         ),
         // Mark unvisited operator
         IROperator(
           name = s"mark-unvisited-${taskName}",
-          parameters = List(IRParameter("task-id", "")),  // Empty type = untyped
+          parameters = List(IRParameter("task-instance-id", "")),  // Empty type = untyped
           precondition = IRAtomic(
             s"visited-${taskName}",
-            List(IRVariable("task-id", ""))
+            List(IRVariable("task-instance-id", ""))
           ),
           addEffects = List.empty,
           deleteEffects = List(IRDelete(IRPredicate(
             s"visited-${taskName}",
-            List(IRParameter("task-id", ""))
+            List(IRParameter("task-instance-id", ""))
           )))
         )
       )
-    }.toList
+    }.filterNot(op => existingOpNames.contains(op.name)).toList
   }
   
   /**

@@ -29,16 +29,14 @@ case class Function(name: String, args: List[Term], returnType: String = DomainR
   */
 case class Operation(operator: String, arguments: List[FunExpression]) extends FunExpression {
   def calculate(state: State, binding: Binding): problem.Number = {
-    if(!binding.isEmpty){
-      val groundArguments = arguments.map(argument => argument match {
-        case v: Var => Bindable(v).apply(binding).head
-        case c: Constant => c
-        case n: problem.Number => n
-        case f: Function => f.evaluate(state, binding)
-      })
-      Calculator.calculate((operator, groundArguments))
+    val groundArguments = arguments.map {
+      case v: Var => Bindable(v).apply(binding).head
+      case c: Constant => c
+      case n: problem.Number => n
+      case o: Operation => o.calculate(state, binding)
+      case f: Function => f.evaluate(state, binding)
     }
-    else Number(0)
+    Calculator.calculate((operator, groundArguments))
   }
 }
 
@@ -50,41 +48,45 @@ case class Member(element: Any, list: List[Any]) extends FunExpression
   */
 case class Comparison(comparator: String, arguments: List[FunExpression]) {
   def evaluate(state: State, binding: Binding): Boolean = {
-    if(binding.nonEmpty){
-      val groundArguments = arguments.map {
-        case v: Var => Bindable(v).apply(binding).head
-        case c: Constant => c
-        case n: Number => n
-        case o: Operation => o.calculate(state, binding)
-        case f: Function => f.evaluate(state, binding)
-      }
-      Calculator.compare((comparator, groundArguments))
+    val groundArguments = arguments.map {
+      case v: Var => Bindable(v).apply(binding).head
+      case c: Constant => c
+      case n: Number => n
+      case o: Operation => o.calculate(state, binding)
+      case f: Function => f.evaluate(state, binding)
     }
-    else false
+    Calculator.compare((comparator, groundArguments))
   }
 }
 
 /** This class represents actual calculations (on grounded terms) */
 object Calculator {
+  private def extractNumericArgs(arguments: List[_]): Option[List[Number]] = {
+    val nums = arguments.collect { case n: Number => n }
+    if (nums.length == arguments.length) Some(nums) else None
+  }
+
   /** A method that performs relation operations
     * @param operation
     * @return
     */
   def compare(operation: (String, List[Any])): Boolean = {
     operation match {
-      case ("<", arguments: List[Number])   => functionate(arguments, { case (x: Double, y: Double) => x < y })
-      case ("<=", arguments: List[Number])  => functionate(arguments, { case (x: Double, y: Double) => x <= y })
-      case (">", arguments: List[Number])   => functionate(arguments, { case (x: Double, y: Double) => x > y })
-      case (">=", arguments: List[Number])  => functionate(arguments, { case (x: Double, y: Double) => x >= y })
-      case ("=", arguments: List[Any])      => functionate(arguments, { case (x, y) => x == y })
-      case ("!=", arguments: List[Any])     => functionate(arguments, { case (x, y) => x != y })
-      case ("member", arguments: List[Term]) => {
-        arguments.tail.head match {
-          //case p: Params => p.parameters.contains(params.head)
-          case _ => arguments.tail.contains(arguments.head)
+      case ("<", arguments: List[_]) =>
+        extractNumericArgs(arguments).exists(nums => functionate(nums, { case (x: Double, y: Double) => x < y }))
+      case ("<=", arguments: List[_]) =>
+        extractNumericArgs(arguments).exists(nums => functionate(nums, { case (x: Double, y: Double) => x <= y }))
+      case (">", arguments: List[_]) =>
+        extractNumericArgs(arguments).exists(nums => functionate(nums, { case (x: Double, y: Double) => x > y }))
+      case (">=", arguments: List[_]) =>
+        extractNumericArgs(arguments).exists(nums => functionate(nums, { case (x: Double, y: Double) => x >= y }))
+      case ("=", arguments: List[_])      => functionate(arguments, { case (x, y) => x == y })
+      case ("!=", arguments: List[_])     => functionate(arguments, { case (x, y) => x != y })
+      case ("member", arguments: List[_]) =>
+        arguments match {
+          case head :: tail => tail.contains(head)
+          case Nil => false
         }
-
-      }
       case _                              => throw new RuntimeException("Unsupported relation!")
     }
   }
@@ -95,11 +97,30 @@ object Calculator {
     */
   def calculate(operation: (String, List[Term])): Number = {
     operation match {
-      case ("+", arguments: List[Number])   => Number(arguments.foldLeft(0.0)((acc, v) => acc + v.n))
-      case ("-", arguments: List[Number])   => Number(arguments.head.n - arguments.tail.foldLeft(0.0)((acc, v) => acc + v.n))
-      case ("*", arguments: List[Number])   => Number(arguments.foldLeft(1.0)((acc, v) => acc * v.n))
-      case ("/", arguments: List[Number])   => Number(arguments.head.n / arguments.tail.foldLeft(1.0)((acc, v) => acc * v.n))
-      case ("^", arguments: List[Number])   => Number(compute(arguments.head.n, arguments.tail))
+      case ("+", arguments: List[_]) =>
+        val nums = extractNumericArgs(arguments).getOrElse(throw new RuntimeException("Arithmetic operation requires numeric arguments!"))
+        Number(nums.foldLeft(0.0)((acc, v) => acc + v.n))
+      case ("-", arguments: List[_]) =>
+        val nums = extractNumericArgs(arguments).getOrElse(throw new RuntimeException("Arithmetic operation requires numeric arguments!"))
+        nums match {
+          case Nil => Number(0.0)
+          case head :: tail => Number(head.n - tail.foldLeft(0.0)((acc, v) => acc + v.n))
+        }
+      case ("*", arguments: List[_]) =>
+        val nums = extractNumericArgs(arguments).getOrElse(throw new RuntimeException("Arithmetic operation requires numeric arguments!"))
+        Number(nums.foldLeft(1.0)((acc, v) => acc * v.n))
+      case ("/", arguments: List[_]) =>
+        val nums = extractNumericArgs(arguments).getOrElse(throw new RuntimeException("Arithmetic operation requires numeric arguments!"))
+        nums match {
+          case Nil => Number(0.0)
+          case head :: tail => Number(head.n / tail.foldLeft(1.0)((acc, v) => acc * v.n))
+        }
+      case ("^", arguments: List[_]) =>
+        val nums = extractNumericArgs(arguments).getOrElse(throw new RuntimeException("Arithmetic operation requires numeric arguments!"))
+        nums match {
+          case Nil => Number(0.0)
+          case head :: tail => Number(compute(head.n, tail))
+        }
       case _                                => throw new RuntimeException("Unsupported arithmetic operation!")
     }
   }

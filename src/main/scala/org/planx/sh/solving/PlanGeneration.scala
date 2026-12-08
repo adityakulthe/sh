@@ -71,26 +71,23 @@ case class PlanGeneration(_state: State, domainTasks: List[Task], domainOperator
             case (o: OperatorInstance) =>
               val temp = o.decompose2(state)
               Statistics.numberOfEvaluatedStates += 1
-              if(temp.hasNext){
+              while (temp.hasNext) {
                 val nextBinding = temp.next()
                 o.execute(state, nextBinding)
                 if(!o.name.startsWith("bk-")) s.push(o)
-                (left.head.tail.isEmpty, right.isEmpty) match {
+                val solved = (left.head.tail.isEmpty, right.isEmpty) match {
                   case (false, false) =>
-                    if(helper(List(left.head.tail) ++ left.tail, right)) return true
-                    for (r <- right) {
-                      if(helper(List(r), List(left.head.tail) ++ left.tail ++ right diff List(r))) return true
-                    }
+                    helper(List(left.head.tail) ++ left.tail, right) ||
+                      right.exists(r => helper(List(r), List(left.head.tail) ++ left.tail ++ right diff List(r)))
                   case (true, false) =>
-                    for (r <- right) {
-                      if(helper(List(r), right diff List(r))) return true
-                    }
-                  case (_, _) => if(helper(List(left.head.tail) ++ left.tail, List())) return true
+                    right.exists(r => helper(List(r), right diff List(r)))
+                  case (_, _) => helper(List(left.head.tail) ++ left.tail, List())
                 }
+                if (solved) return true
                 o.undo(state)
                 if(!o.name.startsWith("bk-")) s.pop
-                return false
-              } else return false
+              }
+              false
           }
       }
     }
@@ -98,40 +95,39 @@ case class PlanGeneration(_state: State, domainTasks: List[Task], domainOperator
   }
 
   def flatten(taskList: TaskList): List[List[InstanceUnifier]] = {
+    val expandedElements: List[List[List[InstanceUnifier]]] = taskList.tasks.flatMap {
+      case unifier: InstanceUnifier => Some(List(List(unifier)))
+      case nested: TaskList =>
+        val flattened = flatten(nested)
+        if (flattened.isEmpty) None else Some(flattened)
+    }
+
+    if (expandedElements.isEmpty) return List()
+
+    def concatGroups(groups: List[List[List[InstanceUnifier]]]): List[List[InstanceUnifier]] = {
+      groups.foldLeft(List(List.empty[InstanceUnifier])) { (acc, group) =>
+        for {
+          prefix <- acc
+          seq <- group
+        } yield prefix ::: seq
+      }
+    }
+
     taskList.ordering match {
-      case "sequence" => {
-        var temp = List[List[InstanceUnifier]]()
-        for (t <- taskList.tasks) {
-          t match {
-            case unifier: InstanceUnifier =>
-              if (temp.isEmpty) temp = List(List(unifier))
-              else temp = temp map (e => e :+ unifier)
-            case _ =>
-              val r = flatten(t.asInstanceOf[TaskList])
-              if (temp.isEmpty) temp = r
-              else temp = r.flatMap(e => temp map (t => t ::: e))
-          }
-        }
-        temp
-      }
+      case "sequence" => concatGroups(expandedElements)
+      case "unordered" => permutations(expandedElements).flatMap(concatGroups)
     }
   }
 
-  private def translateToInstances(tl: TaskList): List[List[InstanceUnifier]] = {
-    tl.ordering match {
-      case "sequence" =>  handleSequence(tl.tasks) match {
-        case Nil => List()
-        case a => List(a)
+  private def permutations[T](list: List[T]): List[List[T]] = list match {
+    case Nil => List(Nil)
+    case _ =>
+      list.indices.toList.flatMap { i =>
+        val elem = list(i)
+        val rest = list.take(i) ++ list.drop(i + 1)
+        permutations(rest).map(elem :: _)
       }
-      // TODO: case "unordered" => handleUnordered(tl.tasks)
-    }
   }
 
-  private def handleSequence(tasks: List[TaskUnifier]): List[InstanceUnifier] = tasks match {
-    case Nil => List()
-    case head :: Nil => List(head.asInstanceOf[InstanceUnifier])
-    case head :: tail => head match {
-      case ti: InstanceUnifier => ti :: handleSequence(tail)
-    }
-  }
+  private def translateToInstances(tl: TaskList): List[List[InstanceUnifier]] = flatten(tl)
 }

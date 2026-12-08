@@ -64,7 +64,7 @@ trait HDDLParser extends StdTokenParsers with ImplicitConversions with Expressio
 
   lazy val tl = simple_task_atom | task_atom | task_list
 
-  lazy val predicate_name = name
+  lazy val predicate_name = name | "at"
 
   // Atomic formulas
   lazy val atomic_formula = simple_predicate | proper_predicate | equality_predicate

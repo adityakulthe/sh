@@ -57,19 +57,25 @@ object HPDLProblemParser extends HPDLProblemParser {
 
   private def parseStringToObject(input: String) = {
     info(Messaging.printPlanningSystemMessage + "Processing the problem specification.")
-    val phrase_problem = phrase(problem)
-    val scan_phrased_problem = phrase_problem (new lexical.Scanner(input))
+    val parser = new HPDLProblemParser
+    val phrase_problem = parser.phrase(parser.problem)
+    val scan_phrased_problem = phrase_problem (new parser.lexical.Scanner(input))
     scan_phrased_problem match {
-      case Success(result, _) => {
+      case parser.Success(result, _) => {
         info(Messaging.printPlanningSystemMessage + "The problem specification is correctly processed.")
         Some(result).get
       }
-      case Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Failure at [" + next.pos.line +"."+ next.pos.column + "] - " + msg)
-      case Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Error at ["+ next.pos.line +"."+ next.pos.column + "] - " + msg)
+      case parser.Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Failure at [" + next.pos.line +"."+ next.pos.column + "] - " + msg)
+      case parser.Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Error at ["+ next.pos.line +"."+ next.pos.column + "] - " + msg)
     }
   }
 
-  private def parseFileToObject(file: String) = parseStringToObject(fromFile(file).mkString)
+  private def readFile(file: String): String = {
+    val src = fromFile(file)
+    try src.mkString finally src.close()
+  }
+
+  private def parseFileToObject(file: String) = parseStringToObject(readFile(file))
 
   def processProblemFileToObject(file: String) = parseFileToObject(file) match {
     case p: Problem => p
@@ -83,12 +89,13 @@ object HPDLProblemParser extends HPDLProblemParser {
 
   def checkProblemStringSyntax(input: String) = {
     info(Messaging.printPlanningSystemMessage + "Processing the problem specification.")
-    phrase(problem)(new lexical.Scanner(input)) match {
-      case Success(result, _) => info(Messaging.printPlanningSystemMessage + "The problem specification is correctly formulated.")
-      case Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Failure at [" + next.pos.line +"."+ next.pos.column + "] - " + msg)
-      case Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Error at ["+ next.pos.line +"."+ next.pos.column + "] - " + msg)
+    val parser = new HPDLProblemParser
+    parser.phrase(parser.problem)(new parser.lexical.Scanner(input)) match {
+      case parser.Success(result, _) => info(Messaging.printPlanningSystemMessage + "The problem specification is correctly formulated.")
+      case parser.Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Failure at [" + next.pos.line +"."+ next.pos.column + "] - " + msg)
+      case parser.Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Error at ["+ next.pos.line +"."+ next.pos.column + "] - " + msg)
     }
   }
 
-  def checkProblemFileSyntax(file: String) = checkProblemStringSyntax(fromFile(file).mkString)
+  def checkProblemFileSyntax(file: String) = checkProblemStringSyntax(readFile(file))
 }

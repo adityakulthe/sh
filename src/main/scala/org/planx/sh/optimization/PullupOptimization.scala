@@ -197,17 +197,17 @@ object PullupOptimization {
       val simplifiedLeft = simplifyPrecondition(left)
       val simplifiedRight = simplifyPrecondition(right)
       
-      // Check for contradictions
+      // Preserve contradictions in explicit form so downstream checks detect unsatisfiability
       if (isContradiction(simplifiedLeft, simplifiedRight)) {
-        return IRNil() // Mark as unsatisfiable
-      }
-      
-      // Remove redundancies
-      (simplifiedLeft, simplifiedRight) match {
-        case (IRNil(), _) => simplifiedRight
-        case (_, IRNil()) => simplifiedLeft
-        case (l, r) if l == r => l // Remove duplicate
-        case (l, r) => IRAnd(l, r)
+        IRAnd(simplifiedLeft, simplifiedRight)
+      } else {
+        // Remove redundancies
+        (simplifiedLeft, simplifiedRight) match {
+          case (IRNil(), _) => simplifiedRight
+          case (_, IRNil()) => simplifiedLeft
+          case (l, r) if l == r => l // Remove duplicate
+          case (l, r) => IRAnd(l, r)
+        }
       }
       
     case IROr(left, right) =>
@@ -215,15 +215,14 @@ object PullupOptimization {
       val simplifiedRight = simplifyPrecondition(right)
       
       (simplifiedLeft, simplifiedRight) match {
-        case (IRNil(), r) => r
-        case (l, IRNil()) => l
+        case (IRNil(), _) => IRNil()
+        case (_, IRNil()) => IRNil()
         case (l, r) if l == r => l
         case (l, r) => IROr(l, r)
       }
       
     case IRNot(e) =>
-      val simplified = simplifyPrecondition(e)
-      if (simplified == IRNil()) IRNil() else IRNot(simplified)
+      IRNot(simplifyPrecondition(e))
       
     case other => other
   }
@@ -256,7 +255,9 @@ object PullupOptimization {
    * Check if a precondition is unsatisfiable
    */
   private def isUnsatisfiable(expr: IRExpression, domain: IRDomain): Boolean = expr match {
-    case IRNil() => true // Explicitly marked as unsatisfiable
+    case IRNil() => false // Empty precondition is always satisfiable
+
+    case IRNot(IRNil()) => true
     
     case IRAnd(left, right) =>
       // Check if either side is unsatisfiable
@@ -305,14 +306,21 @@ object PullupOptimization {
     tasks: List[IRTask],
     reachability: ReachabilityGraph
   ): List[IRTask] = {
-    // Identify top-level tasks (tasks not called by any other task)
-    val calledTasks = tasks.flatMap { task =>
-      task.methods.flatMap { method =>
-        extractSubtaskNames(method.taskList)
+    // Map each task to its direct callers among remaining viable methods
+    val callersByTask: Map[String, Set[String]] = tasks.foldLeft(Map.empty[String, Set[String]]) { (acc, caller) =>
+      val subtasks = caller.methods.flatMap(m => extractSubtaskNames(m.taskList)).toSet
+      subtasks.foldLeft(acc) { (m, callee) =>
+        m.updated(callee, m.getOrElse(callee, Set.empty) + caller.name)
       }
-    }.toSet
-    
-    val topLevelTasks = tasks.filterNot(task => calledTasks.contains(task.name))
+    }
+
+    // Identify top-level tasks: uncalled tasks as well as cyclic top-level components
+    // whose only callers lie within their own reachability set.
+    val topLevelTasks = tasks.filter { task =>
+      val callers = callersByTask.getOrElse(task.name, Set.empty)
+      val reachableFromTask = reachability.reachable.getOrElse(task.name, Set.empty) + task.name
+      callers.forall(reachableFromTask.contains)
+    }
     
     // Find all tasks reachable from top-level
     val reachableFromTop = topLevelTasks.flatMap { task =>

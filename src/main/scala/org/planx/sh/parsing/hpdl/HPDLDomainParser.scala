@@ -327,18 +327,24 @@ class HPDLDomainParser extends HPDLParser with ExpressionConversions with Loggin
 object HPDLDomainParser extends HPDLDomainParser {
   private def parseStringToObject(input: String) = {
     info(Messaging.printPlanningSystemMessage + "Processing the domain specification.")
-    val lexicalInput = new lexical.Scanner(input)
-    phrase(domain)(lexicalInput) match {
-      case Success(result, _) => {
+    val parser = new HPDLDomainParser
+    val lexicalInput = new parser.lexical.Scanner(input)
+    parser.phrase(parser.domain)(lexicalInput) match {
+      case parser.Success(result, _) => {
         info(Messaging.printPlanningSystemMessage + "The domain specification is correctly processed.")
         Some(result).get
       }
-      case Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
-      case Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
+      case parser.Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
+      case parser.Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
     }
   }
 
-  private def parseFileToObject(file: String) = parseStringToObject(fromFile(file).mkString)
+  private def readFile(file: String): String = {
+    val src = fromFile(file)
+    try src.mkString finally src.close()
+  }
+
+  private def parseFileToObject(file: String) = parseStringToObject(readFile(file))
 
   private def parseInputStreamToObject(is: InputStream) = parseStringToObject(fromInputStream(is).mkString)
 
@@ -359,12 +365,13 @@ object HPDLDomainParser extends HPDLDomainParser {
 
   def checkDomainStringSyntax(input: String) = {
     info(Messaging.printPlanningSystemMessage + "Processing the domain specification.")
-    phrase(domain)(new lexical.Scanner(input)) match {
-      case Success(result, _) => info(Messaging.printPlanningSystemMessage + "The domain specification is correctly formulated.")
-      case Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
-      case Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
+    val parser = new HPDLDomainParser
+    parser.phrase(parser.domain)(new parser.lexical.Scanner(input)) match {
+      case parser.Success(result, _) => info(Messaging.printPlanningSystemMessage + "The domain specification is correctly formulated.")
+      case parser.Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
+      case parser.Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
     }
   }
 
-  def checkDomainFileSyntax(file: String) = checkDomainStringSyntax(fromFile(file).mkString)
+  def checkDomainFileSyntax(file: String) = checkDomainStringSyntax(readFile(file))
 }

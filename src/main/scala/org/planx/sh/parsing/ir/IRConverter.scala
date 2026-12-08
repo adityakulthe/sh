@@ -15,13 +15,14 @@ object IRConverter {
   def domainToIR(domain: Domain): IRDomain = {
     // Convert operators
     val irOperators = domain._operators.map { op =>
+      val (stdAdds, stdDels, condEffects) = extractOperatorEffects(op.add, op.delete)
       IROperator(
         name = op.name,
         parameters = op.parameters.map(termToIRParameter),
         precondition = expressionToIR(op.precondition),
-        addEffects = op.add.map(effectToIR),
-        deleteEffects = op.delete.map(effectToIR),
-        conditionalEffects = List(), // Extended in enhanced parsers
+        addEffects = stdAdds,
+        deleteEffects = stdDels,
+        conditionalEffects = condEffects,
         cost = if (op.cost > 0.0) Some(IRConstantCost(op.cost)) else None
       )
     }
@@ -101,10 +102,47 @@ object IRConverter {
       IRNil() // Default for unsupported expressions
   }
   
+  private def extractEffectsFromList(effects: List[Effect]): (List[IREffect], List[IREffect], List[IRConditionalEffect]) = {
+    val adds = scala.collection.mutable.ListBuffer[IREffect]()
+    val dels = scala.collection.mutable.ListBuffer[IREffect]()
+    val conds = scala.collection.mutable.ListBuffer[IRConditionalEffect]()
+
+    def visit(eff: Effect): Unit = eff match {
+      case Add(atom) => adds += IRAdd(predicateToIR(atom))
+      case Delete(atom) => dels += IRDelete(predicateToIR(atom))
+      case ForallEffect(expr, predicates, _) =>
+        val nestedAdds = scala.collection.mutable.ListBuffer[IREffect]()
+        val nestedDels = scala.collection.mutable.ListBuffer[IREffect]()
+        def visitNested(sub: Effect): Unit = sub match {
+          case Add(atom) => nestedAdds += IRAdd(predicateToIR(atom))
+          case Delete(atom) => nestedDels += IRDelete(predicateToIR(atom))
+          case ForallEffect(subExpr, subPreds, _) =>
+            val (sa, sd, sc) = extractEffectsFromList(subPreds)
+            conds += IRConditionalEffect(expressionToIR(subExpr), sa, sd)
+            conds ++= sc
+          case _ => ()
+        }
+        predicates.foreach(visitNested)
+        if (nestedAdds.nonEmpty || nestedDels.nonEmpty) {
+          conds += IRConditionalEffect(expressionToIR(expr), nestedAdds.toList, nestedDels.toList)
+        }
+      case _ => () // EmptyEffect and numeric Assignment do not introduce predicate effects
+    }
+
+    effects.foreach(visit)
+    (adds.toList, dels.toList, conds.toList)
+  }
+
+  private def extractOperatorEffects(addList: List[Effect], deleteList: List[Effect]): (List[IREffect], List[IREffect], List[IRConditionalEffect]) = {
+    val (a1, d1, c1) = extractEffectsFromList(addList)
+    val (a2, d2, c2) = extractEffectsFromList(deleteList)
+    (a1 ++ a2, d1 ++ d2, c1 ++ c2)
+  }
+
   private def effectToIR(effect: Effect): IREffect = effect match {
     case Add(atom) => IRAdd(predicateToIR(atom))
     case Delete(atom) => IRDelete(predicateToIR(atom))
-    case _ => IRAdd(IRPredicate("unknown", List())) // Default
+    case _ => IRAdd(IRPredicate("empty-effect", List()))
   }
   
   private def termToIRTerm(term: Term): IRTerm = term match {

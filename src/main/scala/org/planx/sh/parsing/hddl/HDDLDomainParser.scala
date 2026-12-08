@@ -301,9 +301,10 @@ class HDDLDomainParser extends HDDLParser with ExpressionConversions with Loggin
       }
       
       // Extract task name and arguments from method_task predicate
-      val taskPred = mt.asInstanceOf[Predicate]
-      val taskName = taskPred.name
-      val taskArgs = taskPred.arguments.collect { case v: Var => v }
+      val (taskName, taskArgs) = mt match {
+        case p: Predicate => (p.name, p.arguments.collect { case v: Var => v })
+        case other => throw new RuntimeException(s"Invalid method :task expression: $other")
+      }
       
       (DomainTask(taskName, taskArgs),
         List(problem.DomainMethod(mn, precondition, tl))
@@ -379,18 +380,24 @@ class HDDLDomainParser extends HDDLParser with ExpressionConversions with Loggin
 object HDDLDomainParser extends HDDLDomainParser {
   private def parseStringToObject(input: String) = {
     info(Messaging.printPlanningSystemMessage + "Processing the HDDL domain specification.")
-    val lexicalInput = new lexical.Scanner(input)
-    phrase(domain)(lexicalInput) match {
-      case Success(result, _) => {
+    val parser = new HDDLDomainParser
+    val lexicalInput = new parser.lexical.Scanner(input)
+    parser.phrase(parser.domain)(lexicalInput) match {
+      case parser.Success(result, _) => {
         info(Messaging.printPlanningSystemMessage + "The HDDL domain specification is correctly processed.")
         Some(result).get
       }
-      case Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
-      case Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
+      case parser.Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
+      case parser.Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
     }
   }
 
-  private def parseFileToObject(file: String) = parseStringToObject(fromFile(file).mkString)
+  private def readFile(file: String): String = {
+    val src = fromFile(file)
+    try src.mkString finally src.close()
+  }
+
+  private def parseFileToObject(file: String) = parseStringToObject(readFile(file))
 
   private def parseInputStreamToObject(is: InputStream) = parseStringToObject(fromInputStream(is).mkString)
 
@@ -411,13 +418,14 @@ object HDDLDomainParser extends HDDLDomainParser {
 
   def checkDomainStringSyntax(input: String) = {
     info(Messaging.printPlanningSystemMessage + "Processing the HDDL domain specification.")
-    phrase(domain)(new lexical.Scanner(input)) match {
-      case Success(result, _) => info(Messaging.printPlanningSystemMessage + "The HDDL domain specification is correctly formulated.")
-      case Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
-      case Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
+    val parser = new HDDLDomainParser
+    parser.phrase(parser.domain)(new parser.lexical.Scanner(input)) match {
+      case parser.Success(result, _) => info(Messaging.printPlanningSystemMessage + "The HDDL domain specification is correctly formulated.")
+      case parser.Failure(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Failure at [" + next.pos.line +"."+ next.pos.column + "]: " + msg)
+      case parser.Error(msg, next) => error(Messaging.printPlanningSystemMessage + "Processing failed. Error at ["+ next.pos.line +"."+ next.pos.column + "]: " + msg)
     }
   }
 
-  def checkDomainFileSyntax(file: String) = checkDomainStringSyntax(fromFile(file).mkString)
+  def checkDomainFileSyntax(file: String) = checkDomainStringSyntax(readFile(file))
 }
 

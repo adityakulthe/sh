@@ -84,18 +84,24 @@ object WarpOptimization {
     val usedInPrecondition = isParameterUsedInExpression(param.name, operator.precondition)
     val usedInAddEffects = operator.addEffects.exists(eff => isParameterUsedInEffect(param.name, eff))
     val usedInDeleteEffects = operator.deleteEffects.exists(eff => isParameterUsedInEffect(param.name, eff))
+    val usedInConditionalEffects = operator.conditionalEffects.exists { ce =>
+      isParameterUsedInExpression(param.name, ce.condition) ||
+      ce.addEffects.exists(eff => isParameterUsedInEffect(param.name, eff)) ||
+      ce.deleteEffects.exists(eff => isParameterUsedInEffect(param.name, eff))
+    }
     
     val usageCount = 
       (if (usedInPrecondition) 1 else 0) +
       (if (usedInAddEffects) 1 else 0) +
-      (if (usedInDeleteEffects) 1 else 0)
+      (if (usedInDeleteEffects) 1 else 0) +
+      (if (usedInConditionalEffects) 1 else 0)
     
     ParameterUsagePattern(
       parameterName = param.name,
       parameterType = param.paramType,
       usageCount = usageCount,
       usedInPrecondition = usedInPrecondition,
-      usedInEffects = usedInAddEffects || usedInDeleteEffects,
+      usedInEffects = usedInAddEffects || usedInDeleteEffects || usedInConditionalEffects,
       alwaysBound = false, // Will be determined by cross-analysis
       canBeSplit = usageCount == 1 // Can split if used in only one place
     )
@@ -139,6 +145,20 @@ object WarpOptimization {
     case IROr(left, right) => 
       isParameterUsedInExpression(paramName, left) || isParameterUsedInExpression(paramName, right)
     case IRNot(e) => isParameterUsedInExpression(paramName, e)
+    case IRImply(antecedent, consequent) =>
+      isParameterUsedInExpression(paramName, antecedent) || isParameterUsedInExpression(paramName, consequent)
+    case IRNumericComparison(_, left, right) =>
+      isParameterUsedInNumericExpression(paramName, left) || isParameterUsedInNumericExpression(paramName, right)
+    case _ => false
+  }
+
+  private def isParameterUsedInNumericExpression(paramName: String, expr: IRNumericExpression): Boolean = expr match {
+    case IRNumericFunction(_, args) => args.exists {
+      case IRVariable(name, _) => name == paramName
+      case _ => false
+    }
+    case IRNumericBinaryOp(_, left, right) =>
+      isParameterUsedInNumericExpression(paramName, left) || isParameterUsedInNumericExpression(paramName, right)
     case _ => false
   }
   
@@ -244,12 +264,7 @@ object WarpOptimization {
     expr: IRExpression,
     removedParams: Set[String]
   ): IRExpression = expr match {
-    case IRAtomic(name, terms) =>
-      val filteredTerms = terms.filterNot {
-        case IRVariable(varName, _) => removedParams.contains(varName)
-        case _ => false
-      }
-      if (filteredTerms.isEmpty) IRNil() else IRAtomic(name, filteredTerms)
+    case atom: IRAtomic => atom
       
     case IRAnd(left, right) =>
       val newLeft = removeUnusedParametersFromExpression(left, removedParams)
@@ -274,6 +289,12 @@ object WarpOptimization {
     case IRNot(e) =>
       val newExpr = removeUnusedParametersFromExpression(e, removedParams)
       if (newExpr == IRNil()) IRNil() else IRNot(newExpr)
+
+    case IRImply(antecedent, consequent) =>
+      IRImply(
+        removeUnusedParametersFromExpression(antecedent, removedParams),
+        removeUnusedParametersFromExpression(consequent, removedParams)
+      )
       
     case other => other
   }

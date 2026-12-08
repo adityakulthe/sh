@@ -93,9 +93,14 @@ object WiseValidation {
   private def checkNameCollisions(domain: IRDomain): List[ValidationError] = {
     val errors = scala.collection.mutable.ListBuffer[ValidationError]()
     
-    // Check predicate name collisions
-    val predicateNames = domain.predicates.map(_.name)
-    val duplicatePredicates = predicateNames.groupBy(identity).filter(_._2.size > 1).keys
+    // Check predicate name collisions (allow PDDL/HDDL overloading across distinct arities/parameter types)
+    val duplicatePredicates = domain.predicates
+      .groupBy(p => (p.name, p.parameters.map(_.paramType)))
+      .filter(_._2.size > 1)
+      .keys
+      .map(_._1)
+      .toList
+      .distinct
     duplicatePredicates.foreach { name =>
       errors += ValidationError(
         errorType = "name-collision",

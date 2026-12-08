@@ -42,7 +42,7 @@ case class State(atoms: Map[String, ArgumentsContainer] = Map()) {
     /** Find the smallest list of candidates */
     for (
       (argument, i) <- blueprint.apply(binding).zipWithIndex
-      if !argument.isInstanceOf[Symbol]) {
+      if !argument.isInstanceOf[problem.Var]) {
       argumentsContainer.byarguments.get((arity, i, argument)) match {
         case Some(subsetOfArguments) => if (subsetOfArguments.length < currentArguments.length) currentArguments = subsetOfArguments
         case _ => ; /** skip */
@@ -67,15 +67,16 @@ case class State(atoms: Map[String, ArgumentsContainer] = Map()) {
   def evaluate(functionName: String, arguments: List[Term], binding: Binding): problem.Number = {
     val argumentsContainer = getContainer(functionName)
     val arity = arguments.length + 1
+    val boundPositions = Bindable(arguments).apply(binding).zipWithIndex.filterNot(_._1.isInstanceOf[problem.Var])
     var currentArguments: List[List[Any]] = argumentsContainer.byarity.getOrElse(arity, List())
 
-    /** Find the smallest list of candidates */
-    for (
-      (argument, i) <- Bindable(arguments).apply(binding).zipWithIndex
-      if !argument.isInstanceOf[Symbol]) {
+    for ((argument, i) <- boundPositions if currentArguments.nonEmpty) {
       argumentsContainer.byarguments.get((arity, i, argument)) match {
-        case Some(subsetOfArguments) => if (subsetOfArguments.length < currentArguments.length) currentArguments = subsetOfArguments
-        case _ => ; /** skip */
+        case Some(subsetOfArguments) =>
+          val subsetSet = subsetOfArguments.toSet
+          currentArguments = currentArguments.filter(subsetSet.contains)
+        case None =>
+          currentArguments = Nil
       }
     }
     currentArguments match {
@@ -119,15 +120,19 @@ protected case class ArgumentsContainer(byarity: Map[Int, List[List[Any]]] = Map
   /** Remove arguments from the current container */
   def -=(arguments: List[Any]): ArgumentsContainer = {
 
-    for (triples <- lookForTriples(arguments)) byarguments.get(triples) match {
-      case Some(List(args)) => byarguments.remove(triples)
-      case Some(current) => byarguments.update(triples, current filterNot (_ == arguments))
+    for (triple <- lookForTriples(arguments)) byarguments.get(triple) match {
+      case Some(current) =>
+        val remaining = current.filterNot(_ == arguments)
+        if (remaining.isEmpty) byarguments.remove(triple)
+        else byarguments.update(triple, remaining)
       case None => ;
     }
 
     byarity.get(arguments.length) match {
-      case Some(List(args)) => byarity.remove(args.length)
-      case Some(current) => byarity.update(arguments.length, current filterNot (_ == arguments))
+      case Some(current) =>
+        val remaining = current.filterNot(_ == arguments)
+        if (remaining.isEmpty) byarity.remove(arguments.length)
+        else byarity.update(arguments.length, remaining)
       case None => ;
     }
     this
@@ -135,32 +140,29 @@ protected case class ArgumentsContainer(byarity: Map[Int, List[List[Any]]] = Map
 
   /** Update the last argument for the current container. The last argument represents the value of a function. */
   def update(arguments: List[Any], value: Any) = {
-    for (triple <- lookForTriples(arguments)) byarguments.get(triple) match {
-      case Some(List(args)) => {
-        if(triple._2 == arguments.length - 1){
-          byarguments.get((triple._1, triple._2, value)) match {
-            case Some(l) => byarguments.update((triple._1, triple._2, value), (arguments.dropRight(1) :+ value) :: l)
-            case None => byarguments.update((triple._1, triple._2, value), List((arguments.dropRight(1) :+ value)))
+    if (arguments.nonEmpty && byarity.get(arguments.length).exists(_.contains(arguments))) {
+      val updatedArgs = arguments.dropRight(1) :+ value
+      for (triple <- lookForTriples(arguments)) byarguments.get(triple) match {
+        case Some(current) if current.contains(arguments) =>
+          val remaining = current.filterNot(_ == arguments)
+          if (triple._2 == arguments.length - 1) {
+            if (remaining.isEmpty) byarguments.remove(triple)
+            else byarguments.update(triple, remaining)
+            val newTriple = (triple._1, triple._2, value)
+            byarguments.get(newTriple) match {
+              case Some(l) => byarguments.update(newTriple, updatedArgs :: l)
+              case None => byarguments.update(newTriple, List(updatedArgs))
+            }
+          } else {
+            byarguments.update(triple, updatedArgs :: remaining)
           }
-          byarguments.remove(triple)
-        } else byarguments.update(triple, List((arguments.dropRight(1) :+ value)))
+        case _ => ;
       }
-      case Some(current) => {
-        if(triple._2 == arguments.length - 1) {
-          val dr = List((arguments.dropRight(1) :+ value))
-          byarguments.get((triple._1,triple._2, value)) match {
-            case Some(l) => byarguments.update((triple._1,triple._2, value), dr :: l)
-            case None => byarguments.update((triple._1,triple._2, value), dr)
-          }
-          byarguments.update(triple, current filterNot (_ == arguments))
-        } else byarguments.update(triple, (arguments.dropRight(1) :+ value) :: (current filterNot (_ == arguments)))
+      byarity.get(arguments.length) match {
+        case Some(current) =>
+          byarity.update(arguments.length, updatedArgs :: current.filterNot(_ == arguments))
+        case None => ;
       }
-      case None => ;
-    }
-    byarity.get(arguments.length) match {
-      case Some(List(args)) => byarity.update(arguments.length, (arguments.dropRight(1) :+ value) :: (List(args) filterNot (_ == arguments)))
-      case Some(current) => byarity.update(arguments.length, (arguments.dropRight(1) :+ value) :: (current filterNot (_ == arguments)))
-      case None => ;
     }
     this
   }
