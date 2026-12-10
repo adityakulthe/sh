@@ -9,44 +9,57 @@ import scala.collection.mutable._
 import compat.Platform._
 import management._
 
+/** Generates plans for a task network.
+  *
+  * Each `process` call owns the buffer that accumulates its plans and returns a
+  * snapshot of it, so repeated and concurrent calls cannot see each other's results.
+  * `statistics` is still per instance: use one PlanGeneration per run when the
+  * counters matter.
+  */
 case class PlanGeneration(_state: State, domainTasks: List[Task], domainOperators: List[Operator]) extends Logging {
-  private var nPlans = 0
-  var plans = ListBuffer[Plan]()
+  /** Plans found by the most recently completed 'process' call. Purely informational;
+    * 'process' returns a copy so callers cannot mutate this accumulator.
+    */
+  @volatile var plans = ListBuffer[Plan]()
+  /** Statistics of this run, kept per instance so concurrent runs cannot corrupt each other. */
+  val statistics = new Statistics
 
   info(Messaging.printPlanningSystemMessage + "Starting the plan-generation process.")
 
   def process(goalTaskList: List[List[InstanceUnifier]], numPlans: Int): Option[ListBuffer[Plan]] = {
-    nPlans = numPlans
+    val foundPlans = ListBuffer[Plan]()
     val state = this._state.clone
 
     val tStart = currentTime
 
     try {
-      search(goalTaskList, List(), state, new Stack[InstanceUnifier])
+      search(goalTaskList, List(), state, new Stack[InstanceUnifier], foundPlans, numPlans)
 
-      Statistics.planningTime = (currentTime - tStart)
-      Statistics.memory = ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed
-      Statistics.numberOfPlans = plans.size
+      statistics.planningTime = (currentTime - tStart)
+      statistics.memory = ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed
+      statistics.numberOfPlans = foundPlans.size
 
-      if(plans.isEmpty) None
+      if(foundPlans.isEmpty) None
       else {
-        Statistics.planLength = plans.reverse.head.length
+        statistics.planLength = foundPlans.reverse.head.length
         info(Messaging.printPlanningSystemMessage + "Finished the plan-generation process.")
         info(Messaging.printPlanningSystemMessage + "Found plan(s).")
-        Some(plans)
+        Some(ListBuffer(foundPlans: _*))
       }
     } catch {
       case e: StackOverflowError => error(Messaging.printPlanningSystemMessage + " Could not find a plan due to stack overflow.")
-        Statistics.planningTime = (currentTime - tStart)
-        Statistics.memory = ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed
-        Statistics.numberOfPlans = plans.size
+        statistics.planningTime = (currentTime - tStart)
+        statistics.memory = ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed
+        statistics.numberOfPlans = foundPlans.size
       None
+    } finally {
+      plans = foundPlans
     }
   }
 
-  private def search(l: List[List[InstanceUnifier]], r: List[List[InstanceUnifier]], state: State, s: Stack[InstanceUnifier]): Unit = {
+  private def search(l: List[List[InstanceUnifier]], r: List[List[InstanceUnifier]], state: State, s: Stack[InstanceUnifier], plans: ListBuffer[Plan], nPlans: Int): Unit = {
     def helper(left: List[List[InstanceUnifier]], right: List[List[InstanceUnifier]]): Boolean = {
-      Statistics.numberOfRecursiveCalls += 1
+      statistics.numberOfRecursiveCalls += 1
       (left.head.isEmpty, right.isEmpty) match {
         case (true, false) => return helper(List(right.head), right.tail)
         case (true, true) => 
@@ -55,9 +68,9 @@ case class PlanGeneration(_state: State, domainTasks: List[Task], domainOperator
         case (_, _) =>
           left.head.head match {
             case (t: TaskInstance) =>
-              Statistics.numberOfEvaluatedStates += 1
+              statistics.numberOfEvaluatedStates += 1
               for (tl <- t.decompose(state, domainTasks, domainOperators)) {
-                Statistics.numberOfDecomposedTasks += 1
+                statistics.numberOfDecomposedTasks += 1
                 val instanceList = translateToInstances(tl)
                 if(instanceList.nonEmpty) {
                   for (instance <- instanceList) {
@@ -70,7 +83,7 @@ case class PlanGeneration(_state: State, domainTasks: List[Task], domainOperator
               false
             case (o: OperatorInstance) =>
               val temp = o.decompose2(state)
-              Statistics.numberOfEvaluatedStates += 1
+              statistics.numberOfEvaluatedStates += 1
               while (temp.hasNext) {
                 val nextBinding = temp.next()
                 o.execute(state, nextBinding)

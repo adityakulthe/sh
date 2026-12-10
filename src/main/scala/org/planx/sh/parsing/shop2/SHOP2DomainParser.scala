@@ -373,7 +373,13 @@ object SHOP2DomainParser extends SHOP2DomainParser {
 
   private def parseFileToObject(file: String) = parseStringToObject(readFile(file))
 
-  private def parseInputStreamToObject(is: InputStream) = parseStringToObject(fromInputStream(is).mkString)
+  private def parseInputStreamToObject(is: InputStream) = {
+    val src = fromInputStream(is)
+    try parseStringToObject(src.mkString)
+    finally {
+      try src.close() finally is.close()
+    }
+  }
 
   def processDomainInputStreamToObject(is: InputStream) = parseInputStreamToObject(is) match {
     case d: Domain => d

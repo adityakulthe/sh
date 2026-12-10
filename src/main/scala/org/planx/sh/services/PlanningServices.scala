@@ -4,7 +4,7 @@ import org.planx.sh.parsing.ParserFactory
 import org.planx.sh.parsing.hpdl.{HPDLDomainParser, HPDLProblemParser}
 import org.planx.sh.problem.Domain
 import org.planx.sh.solution.Plan
-import org.planx.sh.utility.{Resources, Statistics}
+import org.planx.sh.utility.Resources
 import org.planx.sh.solving.PlanGeneration
 import org.planx.sh.storing.ResourceStorer
 
@@ -213,24 +213,30 @@ object PlanningServices {
     // Domain file is named after the base domain name (e.g., deployment.hddl in deployment-hddl folder)
     val domainStream = getClass.getResourceAsStream(s"/repository/$domainName/$baseDomainName$extension")
     val problemStream = getClass.getResourceAsStream(s"/repository/$domainName/$problemName$extension")
-    
-    if (domainStream == null) {
-      throw new RuntimeException(s"Domain file not found: /repository/$domainName/$baseDomainName$extension")
+
+    val (domain, problem) = try {
+      if (domainStream == null) {
+        throw new RuntimeException(s"Domain file not found: /repository/$domainName/$baseDomainName$extension")
+      }
+      if (problemStream == null) {
+        throw new RuntimeException(s"Problem file not found: /repository/$domainName/$problemName$extension")
+      }
+
+      (parser.parseDomainFromStream(domainStream), parser.parseProblemFromStream(problemStream))
+    } finally {
+      if (domainStream != null) domainStream.close()
+      if (problemStream != null) problemStream.close()
     }
-    if (problemStream == null) {
-      throw new RuntimeException(s"Problem file not found: /repository/$domainName/$problemName$extension")
-    }
-    
-    val domain = parser.parseDomainFromStream(domainStream)
-    val problem = parser.parseProblemFromStream(problemStream)
-    Statistics.parsingTime = (currentTime - start_time)
-    
+    val parsingTime = (currentTime - start_time)
+
     println(s"Using ${parser.languageName} parser")
 
     val state = problem.state
     val goal = domain.preprocessGoalTaskList(problem.goalTaskList)
 
-    PlanGeneration(state, domain.tasks, domain.operators).process(goal, numberOfPlans) match {
+    val generation = PlanGeneration(state, domain.tasks, domain.operators)
+    generation.statistics.parsingTime = parsingTime
+    generation.process(goal, numberOfPlans) match {
       case Some(plans) =>
         for ((p, i) <- plans.reverse.zipWithIndex) {
           println("Plan %d:".format(i + 1))
@@ -239,6 +245,6 @@ object PlanningServices {
         }
       case None => "Planning process failed to deliver result."
     }
-    Statistics.print
+    generation.statistics.print
   }
 }

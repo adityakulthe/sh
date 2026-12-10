@@ -1,6 +1,9 @@
 package org.planx.sh.utility
 
-object Statistics {
+/** Statistics collected by a single plan-generation run.
+  * An instance belongs to each PlanGeneration so that concurrent runs cannot overwrite each other's counters.
+  */
+class Statistics {
 
   var numberOfPlans = 0
   var planLength = 0

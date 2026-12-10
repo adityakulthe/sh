@@ -91,9 +91,7 @@ case class ExpressionAnd(left: Expression, right: Expression) extends Expression
 case class ExpressionOr(left: Expression, right: Expression) extends Expression {
 
   def getBindings(state: State, binding: Binding) = {
-    val iterators = left.getBindings(state, binding)
-    if(iterators.isEmpty) right.getBindings(state, binding)
-    else left.getBindings(state, binding) ++ right.getBindings(state, binding)
+    left.getBindings(state, binding) ++ right.getBindings(state, binding)
   }
 
   //override def toString = left + " or " + right
@@ -120,10 +118,14 @@ case class ExpressionForall(params: List[Term], firstExpr: Expression, secondExp
     */
 
   def getBindings(state: State, binding: Binding): Iterator[Binding] = {
-    val iterators = firstExpr.getBindings(state, binding).map(_ filter params.asInstanceOf[List[Var]]).map(secondExpr.getBindings(state, _))
+    val paramVars = params.collect { case v: Var => v }
+    val iterators = firstExpr.getBindings(state, binding).map { innerBinding =>
+      val scopedBinding = Binding(binding.self ++ innerBinding.filter(paramVars).self)
+      secondExpr.getBindings(state, scopedBinding)
+    }
     /** Note: when there are no iterators, it means there are no bindings
       * to begin with which makes the forall precondition evaluate to truth. */
-    if (iterators.nonEmpty && iterators.exists(_ isEmpty)) Iterator.empty
+    if (iterators.exists(_ isEmpty)) Iterator.empty
     else Iterator.single(binding)
   }
 }

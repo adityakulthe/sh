@@ -3,6 +3,14 @@ package org.planx.sh.problem
 import org.planx.sh.utility.Messaging
 import org.planx.sh.solving.{Bindable, Binding, Calculator, Expression, ExpressionNil, FunExpression, Function, InstanceUnifier, State}
 
+import scala.collection.mutable.{ListBuffer, Stack}
+
+/** A single effect applied by 'execute', recorded so that 'undo' can replay it exactly. */
+private[problem] sealed trait AppliedEffect
+private[problem] case class AtomAdded(name: String, arguments: Array[Any]) extends AppliedEffect
+private[problem] case class AtomDeleted(name: String, arguments: Array[Any]) extends AppliedEffect
+private[problem] case class ValueUpdated(name: String, arguments: Array[Any], newValue: Any) extends AppliedEffect
+
 /** Case class Operator represents an actual instance of an OperatorTemplate */
 trait OperatorInstance
 
@@ -57,59 +65,83 @@ abstract class Operator() {
       }
     }
 
-    /** Evaluated effects of the operator by calling 'instantiateEffectParams' method */
-    def valuesToAdd(state: State) = {
-      lazy val vta = add.flatMap {
+    /** Evaluated effects of the operator by calling 'instantiateEffectParams' method.
+      * The binding is the one that satisfied the precondition, which always extends the
+      * parameter binding and is the only binding that can ground variables that the
+      * precondition introduced.
+      */
+    def valuesToAdd(state: State, binding: Binding) = {
+      add.flatMap {
         case a: Add => a.atom.arguments match {
           case args: List[Term] => List((a.atom.name, instantiateEffectParams(Bindable(args), binding, state)))
         }
-        case f: ForallEffect => f.expr.getBindings(state, binding).flatMap(binding => {
+        case f: ForallEffect => f.expr.getBindings(state, binding).flatMap(innerBinding => {
           f.predicates.map({
-            case a: Add => (a.atom.name, instantiateEffectParams(Bindable(a.atom.arguments), binding, state))
+            case a: Add => (a.atom.name, instantiateEffectParams(Bindable(a.atom.arguments), innerBinding, state))
           })
         })
       }
-
-      vta
     }
 
-    def valuesToDelete(state: State) = {
-      lazy val vtd = delete.flatMap {
+    def valuesToDelete(state: State, binding: Binding) = {
+      delete.flatMap {
         case d: Delete => d.atom.arguments match {
           case args: List[Term] => List((d.atom.name, instantiateEffectParams(Bindable(args), binding, state)))
         }
-        case f: ForallEffect => f.expr.getBindings(state, binding).flatMap(binding => {
+        case f: ForallEffect => f.expr.getBindings(state, binding).flatMap(innerBinding => {
           f.predicates.map({
-            case d: Delete => (d.atom.name, instantiateEffectParams(Bindable(d.atom.arguments), binding, state))
+            case d: Delete => (d.atom.name, instantiateEffectParams(Bindable(d.atom.arguments), innerBinding, state))
           })
         })
       }
-
-      vtd
     }
 
-    def valuesToUpdate(state: State) = {
-      lazy val vtu = assignment.flatMap {
+    def valuesToUpdate(state: State, binding: Binding) = {
+      assignment.flatMap {
         case na: NumericAssignment => {
-          na.evaluate(binding, state)
-          List((na.function_name, na.function_args.toArray, na.function_value))
+          val (functionName, functionArgs, functionValue) = na.evaluate(binding, state)
+          List((functionName, functionArgs, functionValue))
         }
       }
-      vtu
     }
 
-    /** 'execute' applies an operator to the state - it changes the state */
+    /** Effects recorded by the most recent 'execute' calls, in application order. */
+    private val appliedEffects = new Stack[List[AppliedEffect]]
+
+    /** 'execute' applies an operator to the state - it changes the state.
+      * '_binding' must be a binding that satisfied the precondition (as produced by
+      * 'decompose2'); grounding effects from the parameter binding alone loses the
+      * variables the precondition introduced.
+      */
     override def execute(state: State, _binding: Binding): Unit = {
-      for ((predicateName, arguments) <- valuesToDelete(state)) state.remove(predicateName, arguments)    //   valuesToDelete
-      for ((predicateName, arguments) <- valuesToAdd(state)) state.add(predicateName, arguments) // valuesToAdd
-      for ((functionName, arguments, value) <- valuesToUpdate(state)) state.update(functionName, arguments, value) //valuesToUpdate
+      val effects = ListBuffer[AppliedEffect]()
+
+      for ((predicateName, arguments) <- valuesToDelete(state, _binding) if state.contains(predicateName, arguments)) {
+        state.remove(predicateName, arguments)    // valuesToDelete
+        effects += AtomDeleted(predicateName, arguments)
+      }
+      for ((predicateName, arguments) <- valuesToAdd(state, _binding) if !state.contains(predicateName, arguments)) {
+        state.add(predicateName, arguments) // valuesToAdd
+        effects += AtomAdded(predicateName, arguments)
+      }
+      for ((functionName, arguments, value) <- valuesToUpdate(state, _binding)) {
+        state.update(functionName, arguments, value) //valuesToUpdate
+        effects += ValueUpdated(functionName, arguments, value)
+      }
+
+      appliedEffects.push(effects.toList)
     }
 
     /** Method 'undo' undoes an applied operator from the state - it returns the state as it was before applying this operator */
     override def undo(state: State): Unit = {
-      for ((predicateName, arguments) <- valuesToAdd(state)) state.remove(predicateName, arguments) // valuesToAdd
-      for ((predicateName, arguments) <- valuesToDelete(state)) state.add(predicateName, arguments) //valuesToDelete
-      for ((functionName, arguments, value) <- valuesToUpdate(state)) state.update(functionName, arguments.dropRight(1) :+ value, arguments.last.asInstanceOf[Number]) // valuesToUpdate
+      if (appliedEffects.nonEmpty) {
+        for (effect <- appliedEffects.pop().reverse) effect match {
+          case AtomAdded(predicateName, arguments) => state.remove(predicateName, arguments) // valuesToAdd
+          case AtomDeleted(predicateName, arguments) => state.add(predicateName, arguments) //valuesToDelete
+          case ValueUpdated(functionName, arguments, newValue) =>
+            state.update(functionName, arguments.dropRight(1) :+ newValue, arguments.last) // valuesToUpdate
+        }
+      }
     }
   }
 }
@@ -136,36 +168,39 @@ case class ForallEffect(expr: Expression, predicates: List[Effect], addList: Boo
   * @param secondExpr - a number, a variable, or another primitive numeric expression
   */
 case class NumericAssignment(name: String, firstExpr: FunExpression, secondExpr: FunExpression) extends Assignment {
-  var function_name = ""
-  var function_args: List[Term] = List()
-  var function_value: Number = Number(0)
 
-  def evaluate(binding: Binding, state: State) = {
+  /** Evaluate the assignment without mutating shared operator data.
+    * @return (function name, arguments including the previous value, new value)
+    */
+  def evaluate(binding: Binding, state: State): (String, Array[Any], Number) = {
     firstExpr match {
       case f: Function =>
-        function_name = f.name
-        name match {
-          case "assign" => function_value = helper(f, secondExpr, binding, "", state)
-          case "increase" => function_value = helper(f, secondExpr, binding, "+", state)
-          case "decrease" => function_value = helper(f, secondExpr, binding, "-", state)
-          case "scale-up" => function_value = helper(f, secondExpr, binding, "*", state)
-          case "scale-down" => function_value = helper(f, secondExpr, binding, "/", state)
+        val operator = name match {
+          case "assign" => ""
+          case "increase" => "+"
+          case "decrease" => "-"
+          case "scale-up" => "*"
+          case "scale-down" => "/"
+          case other => throw new RuntimeException("Unsupported numeric assignment: " + other)
         }
+        val (arguments, value) = helper(f, secondExpr, binding, operator, state)
+        (f.name, arguments, value)
       case _ => throw new RuntimeException("The lvalue of a numeric assignment should be a primitive numeric expression, that is, a domain function.")
     }
   }
 
-  protected def helper(f: Function, expr: FunExpression, binding: Binding, operator: String, state: State) = {
-    function_args = Bindable(f.args).apply(binding)
+  protected def helper(f: Function, expr: FunExpression, binding: Binding, operator: String, state: State): (Array[Any], Number) = {
+    val functionArgs = Bindable(f.args).apply(binding)
     val lv = f.evaluate(state, binding)
-    function_args = function_args :+ lv
-    expr match {
+    val arguments: Array[Any] = (functionArgs :+ lv).toArray[Any]
+    val value = expr match {
       case n: Number => if(operator.isEmpty) n else Calculator.calculate(operator, List(lv, n))
       case v: Var => val value = Bindable(v).apply(binding).head.asInstanceOf[Number]
         if(operator.isEmpty) value else Calculator.calculate(operator, List(lv, value))
       case ff: Function => val rv = ff.evaluate(state, binding)
         if(operator.isEmpty) rv else Calculator.calculate(operator, List(lv, rv))
     }
+    (arguments, value)
   }
 }
 case class ObjectAssignment(arg1: FunExpression, arg2: Term) extends Effect with Assignment

@@ -33,7 +33,7 @@ class HPDLLexer extends StdLexical with HPDLTokens {
       val offset = in.offset
       (r findPrefixMatchOf (source.subSequence(offset, source.length))) match {
         case Some(matched) => Success(source.subSequence(offset, offset + matched.end).toString, in.drop(matched.end))
-        case None => Failure("String matching regex `" + r + "' expected, but `" + in.first + "' found", in.drop(0))
+        case None => Failure("String matching regex `" + r + "' expected, but `" + (if (in.atEnd) "EOF" else in.first) + "' found", in.drop(0))
       }
     }
   }
@@ -94,7 +94,7 @@ class HPDLLexer extends StdLexical with HPDLTokens {
         |regex("""(\+|-)?([0-9]*)(((\.)?[0-9]*(e|E)(\+|-)?[0-9]+)|(\.[0-9]+))""".r) ^^ { case x => FloatLit(x) }
         |regex("""(\+|-)?[0-9]+""".r)                                               ^^ { case x => IntLit(x) }
         | delim
-        | regex("""[a-z|A-Z|\-|_|?|!|0-9|]*""".r)                                ^^ { case x => OpIdLit(x) }
+        | regex("""[a-z|A-Z|\-|_|?|!|0-9|]+""".r)                                ^^ { case x => OpIdLit(x) }
         |EofCh ^^^ EOF
       )
   }

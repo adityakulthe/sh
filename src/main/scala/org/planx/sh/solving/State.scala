@@ -27,15 +27,26 @@ case class State(atoms: Map[String, ArgumentsContainer] = Map()) {
   /** Remove arguments from the container of a given predicate name. */
   def remove[T <: Any](predicateName: String, arguments: Array[T]) = getContainer(predicateName) -= arguments.toList
 
+  /** Check whether the given atom is present without creating a container for an unknown predicate. */
+  def contains[T <: Any](predicateName: String, arguments: Array[T]): Boolean =
+    atoms.get(predicateName).exists(_.contains(arguments.toList))
+
+  /** Container of a given predicate name, or an empty one when the predicate is absent.
+    * Reads must never install containers: the state is shared between planner threads,
+    * so mutating `atoms` from a read races with every concurrent reader and writer.
+    */
+  private def containerOf(atomName: String): ArgumentsContainer =
+    atoms.getOrElse(atomName, ArgumentsContainer())
+
   def update[T <: Any](functionName: String, arguments: Array[T], value: Any) = {
     getContainer(functionName).update(arguments.toList, value)
   }
 
   /** Return number of atoms for a given atom name. */
-  def size(atomName: String): Int = getContainer(atomName).size
+  def size(atomName: String): Int = containerOf(atomName).size
 
   def getBindings(predicateName: String, blueprint: Bindable, binding: Binding): Iterator[Binding] = {
-    val argumentsContainer = getContainer(predicateName)
+    val argumentsContainer = containerOf(predicateName)
     val arity = blueprint.arity
     var currentArguments: List[List[Any]] = argumentsContainer.byarity.getOrElse(arity, List())
 
@@ -65,7 +76,7 @@ case class State(atoms: Map[String, ArgumentsContainer] = Map()) {
   }
 
   def evaluate(functionName: String, arguments: List[Term], binding: Binding): problem.Number = {
-    val argumentsContainer = getContainer(functionName)
+    val argumentsContainer = containerOf(functionName)
     val arity = arguments.length + 1
     val boundPositions = Bindable(arguments).apply(binding).zipWithIndex.filterNot(_._1.isInstanceOf[problem.Var])
     var currentArguments: List[List[Any]] = argumentsContainer.byarity.getOrElse(arity, List())
@@ -96,6 +107,9 @@ case class State(atoms: Map[String, ArgumentsContainer] = Map()) {
 protected case class ArgumentsContainer(byarity: Map[Int, List[List[Any]]] = Map(), byarguments: Map[(Int, Int, Any), List[List[Any]]] = Map()){
   /** Return the number of different predicates contained. */
   def size: Int = byarity.values.map(_.length).foldLeft(0)(_+_)
+
+  /** Return true if the given arguments are present in this container. */
+  def contains(arguments: List[Any]): Boolean = byarity.get(arguments.length).exists(_.contains(arguments))
 
   /** Return deep clone of this container. */
   override def clone: ArgumentsContainer = ArgumentsContainer(byarity.clone, byarguments.clone)

@@ -16,7 +16,6 @@ case class Domain(name: String,
                   _operators: List[DomainOperator],
                   uncoupledTasks: List[(DomainTask, List[DomainMethod])],
                   axioms: List[Axiom]) {
-  private var coupled: List[Task] = List()
 
   val operators: List[Operator] = _operators map (o => new Operator(){
     _name = o.name
@@ -27,10 +26,7 @@ case class Domain(name: String,
     assignment = o.assignment
     cost = o.cost
   })
-  val tasks: List[Task] = {
-    coupled = coupleUncoupledTasks(uncoupledTasks)
-    coupled
-  }
+  val tasks: List[Task] = coupleUncoupledTasks(uncoupledTasks)
 
   /** Creates complete methods for each task.
     * Once the domain is completely processed, that is, all operators and tasks are known,
@@ -79,7 +75,7 @@ case class Domain(name: String,
     goalPredicates map (gp => gp map (p => findTask(p) match {
       case List() => findOperator(p) match {
         case List() => throw new RuntimeException("The goal task " + p + " cannot be found in the domain specification.")
-        case o: Operator => o(p.arguments)
+        case ops => ops.head(p.arguments)
       }
       case l => /*fillTask(l.head)*/l.head(p.arguments)
     }))
@@ -89,6 +85,7 @@ case class Domain(name: String,
     tl.ordering match {
       case "sequence" => handlePSequence(tl.tasks)
       case "unordered" => handlePUnordered(tl.tasks)
+      case other => throw new IllegalArgumentException(s"Unsupported task list ordering: $other")
     }
   }
 
@@ -100,6 +97,7 @@ case class Domain(name: String,
     else {
       for (t <- tasks) t match {
         case ti: InstanceUnifier => list = predicateHandler(problem.Predicate(ti.name, ti.arguments), list) // TODO: check the Predicate, not tested
+        case p: Predicate => list = predicateHandler(p, list)
         case ntl: TaskList => list = pTaskListHandler(ntl, list)
       }
       list
@@ -119,6 +117,7 @@ case class Domain(name: String,
         list = List()
         for (pTask <- pTasks) pTask match {
           case ti: InstanceUnifier => list = predicateHandler(problem.Predicate(ti.name, ti.arguments), list) // TODO: check the Predicate, not tested
+          case p: Predicate => list = predicateHandler(p, list)
           case ntl: TaskList => list = pTaskListHandler(ntl, list)
         }
       }
@@ -141,9 +140,13 @@ case class Domain(name: String,
     } yield ll ::: tmpTask
   }
 
-  private def perm[T](n: Int, l: List[T]): List[List[T]] =  n match {
+  private def perm[T](n: Int, l: List[T]): List[List[T]] = n match {
     case 0 => List(List())
-    case _ => for(el <- l; sl <- perm(n-1, l filter (_ != el))) yield el :: sl
+    case _ => l.indices.toList.flatMap { i =>
+      val el = l(i)
+      val rest = l.take(i) ++ l.drop(i + 1)
+      perm(n - 1, rest).map(el :: _)
+    }
   }
 
   override def toString = "Domain:\n" +
