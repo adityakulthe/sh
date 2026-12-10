@@ -11,8 +11,15 @@ import org.planx.sh.parsing.ir._
  * 
  * Purpose:
  * - Identifies impossible decomposition paths early in the search
- * - Eliminates methods that can never succeed
- * - Reduces the branching factor of the search tree
+ * - Removes methods whose precondition is a proven contradiction
+ * - Preserves, rather than deletes, branches that merely mention atoms the
+ *   analyzer cannot resolve
+ *
+ * Safety invariant: an atom that is not declared in `:predicates` is *unknown*,
+ * never false. HDDL method preconditions legitimately carry type guards such as
+ * `(block ?x)`, and a pruning pass that mistakes them for unsatisfiable atoms
+ * deletes the whole hierarchy. Pruning is allowed only when a contradiction is
+ * proven pairwise inside one `IRAnd`.
  * 
  * Why Fourth (After Warp):
  * - Requires type-specialized predicates from Typredicate
@@ -31,24 +38,24 @@ import org.planx.sh.parsing.ir._
 object PullupOptimization {
   
   /**
-   * Apply pullup optimization to the domain
+   * Apply pullup optimization to the domain.
+   *
+   * Only proven-unsatisfiable methods are removed. Subtask preconditions are
+   * deliberately *not* merged into parent method preconditions: a subtask may be
+   * satisfied by any one of its methods, so conjoining all of their preconditions
+   * fabricates contradictions (and makes the pass non-idempotent).
    */
   def apply(domain: IRDomain): IRDomain = {
     // Build reachability graph from top-level tasks
     val reachabilityGraph = buildReachabilityGraph(domain)
     
-    // FIRST: Identify and remove dead branches (before pullup modifies preconditions)
+    // Identify and remove dead branches (methods with a proven contradiction)
     val tasksWithoutDeadBranches = domain.tasks.map { task =>
-      removeDeadBranches(task, domain)
-    }
-    
-    // THEN: Propagate preconditions up the hierarchy (on remaining viable methods)
-    val tasksWithPulledPreconditions = tasksWithoutDeadBranches.map { task =>
-      pullupTaskPreconditions(task, domain, reachabilityGraph)
+      removeDeadBranches(task)
     }
     
     // Remove loose branches (unreachable from top-level)
-    val tasksWithoutLooseBranches = removeLooseBranches(tasksWithPulledPreconditions, reachabilityGraph)
+    val tasksWithoutLooseBranches = removeLooseBranches(tasksWithoutDeadBranches, reachabilityGraph)
     
     domain.copy(tasks = tasksWithoutLooseBranches)
   }
@@ -112,122 +119,6 @@ object PullupOptimization {
   }
   
   /**
-   * Pull up preconditions from subtasks to parent methods
-   */
-  private def pullupTaskPreconditions(
-    task: IRTask,
-    domain: IRDomain,
-    reachability: ReachabilityGraph
-  ): IRTask = {
-    val optimizedMethods = task.methods.map { method =>
-      pullupMethodPreconditions(method, domain)
-    }
-    
-    task.copy(methods = optimizedMethods)
-  }
-  
-  /**
-   * Pull up preconditions for a single method
-   */
-  private def pullupMethodPreconditions(
-    method: IRMethod,
-    domain: IRDomain
-  ): IRMethod = {
-    // Collect preconditions from all subtasks
-    val subtaskPreconditions = collectSubtaskPreconditions(method.taskList, domain)
-    
-    // Merge with existing method precondition
-    val mergedPrecondition = mergePreconditions(method.precondition, subtaskPreconditions)
-    
-    // Simplify the merged precondition
-    val simplifiedPrecondition = simplifyPrecondition(mergedPrecondition)
-    
-    method.copy(precondition = simplifiedPrecondition)
-  }
-  
-  /**
-   * Collect preconditions from all subtasks in a task list
-   */
-  private def collectSubtaskPreconditions(
-    taskList: IRTaskList,
-    domain: IRDomain
-  ): List[IRExpression] = {
-    taskList.tasks.flatMap {
-      case IRTaskAtom(name, _) =>
-        // Find the task definition and collect its method preconditions
-        domain.tasks.find(_.name == name) match {
-          case Some(task) => task.methods.map(_.precondition)
-          case None =>
-            // Might be an operator - check operators
-            domain.operators.find(_.name == name) match {
-              case Some(op) => List(op.precondition)
-              case None => List.empty
-            }
-        }
-        
-      case IRNestedTaskList(nested) =>
-        collectSubtaskPreconditions(nested, domain)
-        
-      case _ => List.empty
-    }
-  }
-  
-  /**
-   * Merge multiple preconditions into a single expression
-   */
-  private def mergePreconditions(
-    basePrecondition: IRExpression,
-    additionalPreconditions: List[IRExpression]
-  ): IRExpression = {
-    val allPreconditions = basePrecondition :: additionalPreconditions
-    val nonNilPreconditions = allPreconditions.filterNot(_ == IRNil())
-    
-    nonNilPreconditions match {
-      case Nil => IRNil()
-      case single :: Nil => single
-      case multiple => multiple.reduce((left, right) => IRAnd(left, right))
-    }
-  }
-  
-  /**
-   * Simplify a precondition by removing redundancies and contradictions
-   */
-  private def simplifyPrecondition(expr: IRExpression): IRExpression = expr match {
-    case IRAnd(left, right) =>
-      val simplifiedLeft = simplifyPrecondition(left)
-      val simplifiedRight = simplifyPrecondition(right)
-      
-      // Preserve contradictions in explicit form so downstream checks detect unsatisfiability
-      if (isContradiction(simplifiedLeft, simplifiedRight)) {
-        IRAnd(simplifiedLeft, simplifiedRight)
-      } else {
-        // Remove redundancies
-        (simplifiedLeft, simplifiedRight) match {
-          case (IRNil(), _) => simplifiedRight
-          case (_, IRNil()) => simplifiedLeft
-          case (l, r) if l == r => l // Remove duplicate
-          case (l, r) => IRAnd(l, r)
-        }
-      }
-      
-    case IROr(left, right) =>
-      val simplifiedLeft = simplifyPrecondition(left)
-      val simplifiedRight = simplifyPrecondition(right)
-      
-      (simplifiedLeft, simplifiedRight) match {
-        case (IRNil(), _) => IRNil()
-        case (_, IRNil()) => IRNil()
-        case (l, r) if l == r => l
-        case (l, r) => IROr(l, r)
-      }
-      
-    case IRNot(e) =>
-      IRNot(simplifyPrecondition(e))
-      
-    case other => other
-  }
-  
-  /**
    * Check if two expressions contradict each other
    */
   private def isContradiction(expr1: IRExpression, expr2: IRExpression): Boolean = {
@@ -243,25 +134,29 @@ object PullupOptimization {
   /**
    * Remove methods with unsatisfiable preconditions (dead branches)
    */
-  private def removeDeadBranches(task: IRTask, domain: IRDomain): IRTask = {
+  private def removeDeadBranches(task: IRTask): IRTask = {
     val viableMethods = task.methods.filter { method =>
-      !isUnsatisfiable(method.precondition, domain)
+      !isUnsatisfiable(method.precondition)
     }
     
     task.copy(methods = viableMethods)
   }
   
   /**
-   * Check if a precondition is unsatisfiable
+   * Check if a precondition is unsatisfiable.
+   *
+   * Only proven contradictions are unsatisfiable. An atomic expression whose
+   * predicate is not declared is *unknown*: type guards and predicates supplied
+   * by axioms are common and must never be treated as false here.
    */
-  private def isUnsatisfiable(expr: IRExpression, domain: IRDomain): Boolean = expr match {
+  private def isUnsatisfiable(expr: IRExpression): Boolean = expr match {
     case IRNil() => false // Empty precondition is always satisfiable
 
     case IRNot(IRNil()) => true
     
     case IRAnd(left, right) =>
       // Check if either side is unsatisfiable
-      if (isUnsatisfiable(left, domain) || isUnsatisfiable(right, domain)) {
+      if (isUnsatisfiable(left) || isUnsatisfiable(right)) {
         true
       } else {
         // Check for direct contradiction
@@ -276,14 +171,14 @@ object PullupOptimization {
       }
       
     case IROr(left, right) =>
-      isUnsatisfiable(left, domain) && isUnsatisfiable(right, domain)
+      isUnsatisfiable(left) && isUnsatisfiable(right)
       
-    case IRNot(IRNot(e)) => isUnsatisfiable(e, domain)
+    case IRNot(IRNot(e)) => isUnsatisfiable(e)
     
-    case IRAtomic(predicateName, _) =>
-      // Check if predicate exists in domain
-      !domain.predicates.exists(_.name == predicateName)
-      
+    case IRAtomic(_, _) =>
+      // Undeclared predicates are unknown, not unsatisfiable.
+      false
+
     case _ => false
   }
   

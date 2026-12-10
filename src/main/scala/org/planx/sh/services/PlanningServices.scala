@@ -12,6 +12,21 @@ import compat.Platform._
 import scala.collection.mutable.ListBuffer
 
 object PlanningServices {
+
+  /**
+   * Render the plans returned by `PlanGeneration.process`.
+   *
+   * `process` returns `Option[ListBuffer[Plan]]`; iterating that value directly
+   * iterates the `Option` (one element), which previously rendered the whole
+   * buffer as `ListBuffer(...)` and dropped every plan but one. A single plan
+   * is rendered exactly as `Plan.toString`; multiple plans are numbered.
+   */
+  private def renderPlans(plans: Option[ListBuffer[Plan]]): String = plans match {
+    case Some(found) if found.nonEmpty =>
+      if (found.size == 1) found.head.toString
+      else found.iterator.zipWithIndex.map { case (p, i) => s"Plan ${i + 1}:\n$p" }.mkString
+    case _ => ""
+  }
   
   /**
    * Plan with provided problem string, auto-detecting language or using specified language
@@ -31,11 +46,7 @@ object PlanningServices {
     val goal = domain.preprocessGoalTaskList(problem.goalTaskList)
 
     val plans = PlanGeneration(state, domain.tasks, domain.operators).process(goal, numberOfPlans)
-    var result = ""
-    for ((p, i) <- plans.zipWithIndex) {
-      result = p.toString
-    }
-    result
+    renderPlans(plans)
   }
 
   /**
@@ -84,11 +95,7 @@ object PlanningServices {
     val goal = domain.preprocessGoalTaskList(problem.goalTaskList)
 
     val plans = PlanGeneration(state, domain.tasks, domain.operators).process(goal, numberOfPlans)
-    var result = ""
-    for ((p, i) <- plans.zipWithIndex) {
-      result = p.toString
-    }
-    result
+    renderPlans(plans)
   }
 
   /**
@@ -157,11 +164,7 @@ object PlanningServices {
     val goal = domain.preprocessGoalTaskList(problem.goalTaskList)
 
     val plans = PlanGeneration(state, domain.tasks, domain.operators).process(goal, numberOfPlans)
-    var result = ""
-    for ((p, i) <- plans.zipWithIndex) {
-      result = p.toString
-    }
-    result
+    renderPlans(plans)
   }
 
   /**

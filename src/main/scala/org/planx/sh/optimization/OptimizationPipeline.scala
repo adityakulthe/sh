@@ -83,8 +83,15 @@ object OptimizationPipeline {
     }
     
     if (config.enableWise) {
-      if (config.verbose) println("[Phase 4] Applying Wise validation...")
-      optimizedDomain = WiseValidation.apply(optimizedDomain)
+      // Validate, but do not throw and do not spam stdout: an optimization pass
+      // may legitimately leave atoms the validator cannot resolve. Callers that
+      // require a valid domain use WiseValidation.apply (the strict path).
+      if (config.verbose) println("[Phase 4] Validating with Wise...")
+      val report = WiseValidation.generateValidationReport(optimizedDomain)
+      if (config.verbose && (report.criticalErrors > 0 || report.warnings > 0)) {
+        println(s"[Wise] ${report.summary}")
+        report.errors.foreach(e => println(s"[Wise] ${e.severity}: ${e.message}"))
+      }
     }
     
     val endTime = System.currentTimeMillis()
@@ -142,7 +149,10 @@ object OptimizationPipeline {
 case class OptimizationConfig(
   // Phase 1: Foundational Structural Refinement
   enablePatterns: Boolean = true,
-  enableTypredicate: Boolean = true,
+  // Typredicate renames predicates to type-specialised names but the problem
+  // state is ingested with the original names, so the renamed atoms never match
+  // at solve time. Opt-in for IR analysis only.
+  enableTypredicate: Boolean = false,
   enableWarp: Boolean = true,
   
   // Phase 2: Static Pruning & Path Discovery
@@ -154,7 +164,10 @@ case class OptimizationConfig(
   enableSymmetryBreaking: Boolean = true,
   
   // Phase 4: Safety & Runtime Guards
-  enableDejavu: Boolean = true,
+  // Dejavu injects visit-marker tasks whose `?task-instance-id` is never bound
+  // by the search engine, which makes plans invalid or unreachable. Opt-in
+  // until the search engine supplies the marker binding.
+  enableDejavu: Boolean = false,
   enableWise: Boolean = true,
   
   // Additional settings

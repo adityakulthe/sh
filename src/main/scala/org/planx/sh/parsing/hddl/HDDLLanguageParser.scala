@@ -39,6 +39,16 @@ object HDDLLanguageParser extends PlanningLanguageParser with Logging {
     }
   }
   
+  override def parseDomainFromString(input: String): Domain = {
+    try {
+      HDDLDomainParser.processDomainStringToObject(input)
+    } catch {
+      case e: Exception =>
+        error(s"Failed to parse HDDL domain from string: ${e.getMessage}")
+        throw new RuntimeException(s"HDDL domain parsing failed: ${e.getMessage}", e)
+    }
+  }
+  
   override def parseDomainFromFile(filePath: String): Domain = {
     try {
       HDDLDomainParser.processDomainFileToObject(filePath)
@@ -56,6 +66,16 @@ object HDDLLanguageParser extends PlanningLanguageParser with Logging {
       case e: Exception =>
         error(s"Failed to parse HDDL domain from input stream: ${e.getMessage}")
         throw new RuntimeException(s"HDDL domain parsing failed: ${e.getMessage}", e)
+    }
+  }
+  
+  override def parseProblemFromString(input: String): Problem = {
+    try {
+      HDDLProblemParser.processProblemStringToObject(input)
+    } catch {
+      case e: Exception =>
+        error(s"Failed to parse HDDL problem from string: ${e.getMessage}")
+        throw new RuntimeException(s"HDDL problem parsing failed: ${e.getMessage}", e)
     }
   }
   

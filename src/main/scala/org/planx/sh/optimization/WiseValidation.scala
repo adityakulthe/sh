@@ -31,7 +31,12 @@ import org.planx.sh.parsing.ir._
 object WiseValidation {
   
   /**
-   * Apply final validation to the domain
+   * Apply final validation to the domain (strict path).
+   *
+   * Throws `DomainValidation` when a critical error is present. Ingestion never
+   * calls this and the optimization pipeline only generates a report, so an
+   * optimization cannot turn a valid domain into an exception just because it
+   * cannot resolve every atom.
    */
   def apply(domain: IRDomain): IRDomain = {
     // Collect all validation errors
@@ -40,8 +45,15 @@ object WiseValidation {
     // If there are critical errors, throw exception
     val criticalErrors = errors.filter(_.severity == "critical")
     if (criticalErrors.nonEmpty) {
-      throw new ValidationException(
-        s"Critical validation errors found:\n${criticalErrors.map(_.message).mkString("\n")}"
+      throw new DomainValidation(
+        ValidationReport(
+          totalErrors = errors.size,
+          criticalErrors = criticalErrors.size,
+          warnings = errors.count(_.severity == "warning"),
+          infoMessages = errors.count(_.severity == "info"),
+          errors = errors,
+          isValid = false
+        )
       )
     }
     
@@ -53,7 +65,7 @@ object WiseValidation {
     
     domain
   }
-  
+
   /**
    * Validate the entire domain
    */
@@ -507,4 +519,13 @@ case class ValidationReport(
  * Exception thrown when critical validation errors are found
  */
 class ValidationException(message: String) extends Exception(message)
+
+/**
+ * Typed validation failure carrying the full report, so callers that opt into
+ * the strict path can inspect every finding instead of parsing a message.
+ */
+class DomainValidation(val report: ValidationReport)
+  extends ValidationException(
+    s"Critical validation errors found:\n${report.errors.filter(_.severity == "critical").map(_.message).mkString("\n")}"
+  )
 

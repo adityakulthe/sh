@@ -39,6 +39,16 @@ object SHOP2LanguageParser extends PlanningLanguageParser with Logging {
     }
   }
   
+  override def parseDomainFromString(input: String): Domain = {
+    try {
+      SHOP2DomainParser.processDomainStringToObject(input)
+    } catch {
+      case e: Exception =>
+        error(s"Failed to parse SHOP2 domain from string: ${e.getMessage}")
+        throw new RuntimeException(s"SHOP2 domain parsing failed: ${e.getMessage}", e)
+    }
+  }
+  
   override def parseDomainFromFile(filePath: String): Domain = {
     try {
       SHOP2DomainParser.processDomainFileToObject(filePath)
@@ -56,6 +66,16 @@ object SHOP2LanguageParser extends PlanningLanguageParser with Logging {
       case e: Exception =>
         error(s"Failed to parse SHOP2 domain from input stream: ${e.getMessage}")
         throw new RuntimeException(s"SHOP2 domain parsing failed: ${e.getMessage}", e)
+    }
+  }
+  
+  override def parseProblemFromString(input: String): Problem = {
+    try {
+      SHOP2ProblemParser.processProblemStringToObject(input)
+    } catch {
+      case e: Exception =>
+        error(s"Failed to parse SHOP2 problem from string: ${e.getMessage}")
+        throw new RuntimeException(s"SHOP2 problem parsing failed: ${e.getMessage}", e)
     }
   }
   

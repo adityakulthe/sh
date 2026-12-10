@@ -5,14 +5,14 @@ SH is a software system designed to solve complex planning problems in various d
 ## Features
 
 - **Multi-Language Support**: Parse and solve planning problems written in HPDL, HDDL, or SHOP2
-- **Unified Internal Representation**: All languages convert to a common intermediate representation
+- **Plan-Preserving Ingestion**: String and file parsers produce identical domains; optimization is opt-in
 - **Modular Parser Architecture**: Extensible design for adding new planning languages
-- **HTN Optimization Framework**: 9-stage optimization pipeline for enhanced planning efficiency
+- **Opt-In HTN Optimization**: IR-level pipeline with conservative, plan-verified pruning
 - **Service-Oriented**: Available as a library or web service
 - **Resource-Efficient**: Optimized plan generation with on-the-fly variable binding
 - **Concurrency-Safe Core**: Non-mutating state reads, reentrant plan generation, and per-run statistics
 - **Comprehensive Domain Library**: 8 benchmark domains with examples in all three languages
-- **Validated Optimizations**: Proven 75% dead branch removal and 37.5% search space reduction
+- **Verified Plan Equivalence**: File and string APIs return the same validated plan across the solvable corpus
 
 ## Supported Planning Languages
 
@@ -268,8 +268,13 @@ curl -X POST http://127.0.0.1:9090/services/plan-generation/domain-and-problem \
 The system uses a modular parser architecture with three main components:
 
 1. **Language-Specific Parsers**: [`HPDLParser`](src/main/scala/org/planx/sh/parsing/hpdl/HPDLParser.scala), [`HDDLParser`](src/main/scala/org/planx/sh/parsing/hddl/HDDLParser.scala), [`SHOP2Parser`](src/main/scala/org/planx/sh/parsing/shop2/SHOP2Parser.scala)
-2. **Intermediate Representation**: [`IntermediateRepresentation`](src/main/scala/org/planx/sh/parsing/ir/IntermediateRepresentation.scala)
+2. **Intermediate Representation**: [`IntermediateRepresentation`](src/main/scala/org/planx/sh/parsing/ir/IntermediateRepresentation.scala) — used for analysis and opt-in optimization
 3. **IR Converter**: [`IRConverter`](src/main/scala/org/planx/sh/parsing/ir/IRConverter.scala) - Converts IR to internal domain model
+
+Ingestion is single-source: `parseDomainFromString`, `parseDomainFromFile`, and
+`parseDomainFromInputStream` all delegate to the same native parser, so the
+same bytes produce the same `Domain` regardless of how they are supplied. The
+IR is no longer on the ingestion path.
 
 See [`PARSER_ARCHITECTURE.md`](PARSER_ARCHITECTURE.md) for detailed architecture documentation.
 
@@ -291,55 +296,66 @@ guarantees are pinned by tests rather than by convention:
 
 ## HTN Optimization Framework
 
-SH includes a comprehensive 9-stage optimization pipeline that significantly improves planning efficiency:
+Optimization operates on the IR and is explicitly opt-in. Ingestion — every
+`parseDomainFrom*` method and every `PlanningServices` entry point — always uses
+the language's native parser, so optimization can never silently rewrite a
+domain that was submitted as text.
 
 ### Optimization Pipeline
 
-The optimization cascade consists of four phases:
+The cascade consists of four phases:
 
 **Phase 1: Structural Transformations**
 - **Patterns**: Generates methods from operator patterns
-- **Typredicate**: Converts type predicates to proper type hierarchies
+- **Typredicate**: Type-specialised predicate names (opt-in)
 - **Warp**: Optimizes method preconditions and task lists
 
 **Phase 2: Search Space Reduction**
-- **Pullup**: Removes dead branches with contradictory preconditions (75% reduction)
+- **Pullup**: Removes only methods whose precondition contains a proven contradiction; undeclared atoms are unknown, never false
 - **Landmarks**: Identifies must-achieve goals for pruning
 
 **Phase 3: Advanced Optimizations**
-- **Look-ahead**: Detects inevitable refinements (37.5% reduction)
+- **Look-ahead**: Detects inevitable refinements
 - **Symmetry Breaking**: Reduces search width for symmetric objects
 
 **Phase 4: Validation & Cycle Detection**
-- **Dejavu**: Prevents infinite recursion with visit markers
-- **Wise**: Final validation ensuring domain integrity
+- **Dejavu**: Visit markers for recursive tasks (opt-in)
+- **Wise**: Reports validation findings; the strict path throws a typed `DomainValidation`
+
+`Typredicate` and `Dejavu` are disabled by default: the former renames
+predicates without transforming the problem state, and the latter injects
+`?task-instance-id` markers the search engine does not bind.
 
 ### Verified Effectiveness
 
-Comprehensive testing confirms optimization effectiveness:
-
-- ✅ **Pullup**: 75% dead branch removal in synthetic tests
-- ✅ **Symmetry Breaking**: Measurable search width reduction
-- ✅ **Look-ahead**: 37.5% method pruning in test domains
-- ✅ **Real-world domains**: 76% success rate (13/17 domains)
+Effectiveness is measured by plan validity, not by tree size. The test-scope
+[`PlanValidator`](src/test/scala/org/planx/sh/solution/PlanValidator.scala)
+replays every produced plan from a snapshot of the initial state and rejects
+unmet preconditions, ungrounded effects, and non-operator steps. On the 12
+solvable corpus domains, the string and file APIs return the same validated
+plan. The default optimization pipeline preserves that plan on every domain
+that solves from IR; domains that fail to parse or solve are asserted to behave
+identically before and after optimization.
 
 ### Usage
 
-Optimizations are automatically applied during domain parsing:
+Optimization is opt-in:
 
 ```scala
-// Automatic optimization with default config
-val domain = HDDLLanguageParser.parseDomainToIR(domainFile)
-val optimizedDomain = domain.optimize
+// IR-level, explicit
+val irDomain = HDDLLanguageParser.parseDomainToIR(content)
+val optimized = irDomain.optimize
 
-// Custom optimization configuration
+// Parser-level convenience
+val optimizedDomain = HDDLLanguageParser.parseOptimizedDomainFromString(content)
+
+// Custom configuration
 val config = OptimizationConfig(
   enablePullup = true,
   enableSymmetryBreaking = true,
-  enableLookahead = true,
-  enableDejavu = true
+  enableLookahead = true
 )
-val optimizedDomain = domain.optimize(config)
+val tuned = irDomain.optimize(config)
 ```
 
 See [`OPTIMIZATION_FRAMEWORK.md`](OPTIMIZATION_FRAMEWORK.md) for detailed documentation.
@@ -395,13 +411,13 @@ sbt -batch "testOnly org.planx.sh.optimization.OptimizationValidationTest"
 
 ### Test Coverage
 
-93 tests in 16 suites, all passing.
+135 tests in 20 suites, all passing.
 
+- **Ingestion equivalence**: `DomainPipelineEquivalenceTest` (all 24 repository domains), `ServicePlanEquivalenceTest` (string vs file plans and a replay oracle)
 - **Concurrency and state**: `StateConcurrentReadTest`, `PlanGenerationReentrancyTest`, `OperatorEffectBindingTest`
+- **Optimizer safety**: `PullupOptimizationTest`, `DejavuInjectionTest`, `RealWorldDomainTest` (plan preservation before/after optimization)
 - **Regression suites**: `StateRegressionTest`, `FunExpressionRegressionTest`, `PlanGenerationRegressionTest`, `Wave3OptimizationRegressionTest`, `Wave4RegressionTest`, `Wave5RegressionTest`
-- **Validation Tests**: 6/6 passing (100%) - Synthetic domains with measurable metrics
-- **Real-world Tests**: 13/17 passing (76%) - Production domains
-- **Unit Tests**: Full coverage of optimization components
+- **Validation Tests**: `WiseValidationTest` (synthetic domains with measurable findings)
 
 See [`RUN_TESTS.md`](RUN_TESTS.md) for detailed testing instructions.
 
@@ -456,4 +472,4 @@ For questions, issues, or contributions, please open an issue on GitHub or conta
 
 **Version:** 2.2.0
 **Last Updated:** December 2026
-**Status:** Active Development - Optimization Framework Validated, Concurrency-Safe Solver Core
+**Status:** Active Development - Plan-Preserving Ingestion, Concurrency-Safe Solver Core

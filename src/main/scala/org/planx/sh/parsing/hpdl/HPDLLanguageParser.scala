@@ -39,6 +39,16 @@ object HPDLLanguageParser extends PlanningLanguageParser with Logging {
     }
   }
   
+  override def parseDomainFromString(input: String): Domain = {
+    try {
+      HPDLDomainParser.processDomainStringToObject(input)
+    } catch {
+      case e: Exception =>
+        error(s"Failed to parse HPDL domain from string: ${e.getMessage}")
+        throw new RuntimeException(s"HPDL domain parsing failed: ${e.getMessage}", e)
+    }
+  }
+  
   override def parseDomainFromFile(filePath: String): Domain = {
     try {
       HPDLDomainParser.processDomainFileToObject(filePath)
@@ -56,6 +66,16 @@ object HPDLLanguageParser extends PlanningLanguageParser with Logging {
       case e: Exception =>
         error(s"Failed to parse HPDL domain from input stream: ${e.getMessage}")
         throw new RuntimeException(s"HPDL domain parsing failed: ${e.getMessage}", e)
+    }
+  }
+  
+  override def parseProblemFromString(input: String): Problem = {
+    try {
+      HPDLProblemParser.processProblemStringToObject(input)
+    } catch {
+      case e: Exception =>
+        error(s"Failed to parse HPDL problem from string: ${e.getMessage}")
+        throw new RuntimeException(s"HPDL problem parsing failed: ${e.getMessage}", e)
     }
   }
   

@@ -6,13 +6,16 @@ import org.planx.sh.parsing.ir._
  * Phase 4, Step 8: Dejavu (Cycle Detection & Memoization)
  * 
  * Detects recursion knots and inserts "unobservable" visit/unvisit markers 
- * into methods. Adds a caching layer that saves which unifications failed 
- * in previous branches so the planner never re-explores them.
+ * into methods.
  * 
  * Purpose:
  * - Prevents infinite loops in recursive task decompositions
- * - Caches failed unification attempts to avoid redundant work
  * - Adds visit markers to track which tasks have been explored
+ *
+ * Memoisation of failed unifications is deliberately not encoded in the domain:
+ * injecting `failed-unification` atoms into method preconditions makes every
+ * method permanently inapplicable because nothing in the user's domain ever
+ * asserts them. That bookkeeping belongs in the search engine's visited set.
  * 
  * Why Eighth (After Symmetry Breaking):
  * - Should be the very last optimization pass before validation
@@ -22,9 +25,10 @@ import org.planx.sh.parsing.ir._
  * Algorithm:
  * 1. Detect potential cycles in task decomposition graph
  * 2. Insert visit/unvisit markers for recursive tasks
- * 3. Create memoization table for failed unifications
- * 4. Add cycle detection predicates to method preconditions
- * 5. Generate cache invalidation rules
+ * 3. Generate the marker operators those tasks call
+ *
+ * Opt-in: `OptimizationConfig.enableDejavu` is false by default until the
+ * search engine binds the marker task-instance variable.
  */
 object DejavuOptimization {
   
@@ -47,10 +51,12 @@ object DejavuOptimization {
       operators = domainWithMarkers.operators ++ visitOperators
     )
     
-    // Add memoization support
-    val domainWithMemoization = addMemoizationSupport(domainWithOperators, cycles)
-    
-    domainWithMemoization
+    // Memoisation is intentionally not encoded in the domain. Injecting
+    // `failed-unification` atoms into method preconditions makes every method
+    // permanently inapplicable, because nothing in the user's domain ever
+    // asserts them. Failed-unification caching belongs in the search engine's
+    // visited set, not in the user's logic.
+    domainWithOperators
   }
   
   /**
@@ -228,71 +234,6 @@ object DejavuOptimization {
         precondition = updatedPrecondition,
         taskList = updatedTaskList
       )
-    }
-    
-    task.copy(methods = updatedMethods)
-  }
-  
-  /**
-   * Add memoization support to the domain
-   */
-  private def addMemoizationSupport(domain: IRDomain, cycles: List[Cycle]): IRDomain = {
-    val existingPredNames = domain.predicates.map(_.name).toSet
-    // Add memoization predicates only if not already present
-    val memoPredicates = List(
-      IRPredicate(
-        name = "failed-unification",
-        parameters = List(
-          IRParameter("task-name", ""),
-          IRParameter("binding-hash", "")  // Empty type = untyped
-        )
-      ),
-      IRPredicate(
-        name = "successful-unification",
-        parameters = List(
-          IRParameter("task-name", ""),
-          IRParameter("binding-hash", "")  // Empty type = untyped
-        )
-      )
-    ).filterNot(p => existingPredNames.contains(p.name))
-    
-    // Update methods to check memoization cache
-    val updatedTasks = domain.tasks.map { task =>
-      addMemoizationToTask(task)
-    }
-    
-    domain.copy(
-      predicates = domain.predicates ++ memoPredicates,
-      tasks = updatedTasks
-    )
-  }
-  
-  /**
-   * Add memoization checks to a task
-   */
-  private def addMemoizationToTask(task: IRTask): IRTask = {
-    val updatedMethods = task.methods.map { method =>
-      if (containsPredicate(method.precondition, "failed-unification")) {
-        method
-      } else {
-        // Add memoization check to precondition
-        val memoCheckPrecondition = IRNot(
-          IRAtomic(
-            "failed-unification",
-            List(
-              IRConstant(task.name),
-              IRVariable("binding-hash", "identifier")
-            )
-          )
-        )
-        
-        val updatedPrecondition = method.precondition match {
-          case IRNil() => memoCheckPrecondition
-          case existing => IRAnd(existing, memoCheckPrecondition)
-        }
-        
-        method.copy(precondition = updatedPrecondition)
-      }
     }
     
     task.copy(methods = updatedMethods)

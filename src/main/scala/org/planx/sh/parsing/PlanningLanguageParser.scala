@@ -35,11 +35,27 @@ trait PlanningLanguageParser {
   def parseProblemToIR(input: String): IRProblem
   
   /**
-   * Parse a domain specification from a string
+   * Parse a domain specification from a string.
+   *
+   * This must use the same native parser as `parseDomainFromFile`, so that the
+   * same bytes produce the same `Domain` regardless of how they are supplied.
+   * Optimisation is deliberately not part of ingestion: it is opt-in through
+   * `parseOptimizedDomainFromString`.
+   *
    * @param input Domain specification as string
    * @return Domain object
    */
-  def parseDomainFromString(input: String): Domain = {
+  def parseDomainFromString(input: String): Domain
+
+  /**
+   * Parse a domain specification from a string and run the optimization
+   * pipeline over it. Explicit opt-in; never used by ingestion or the service
+   * entry points, whose domains must match the file parser exactly.
+   *
+   * @param input Domain specification as string
+   * @return Optimized Domain object
+   */
+  def parseOptimizedDomainFromString(input: String): Domain = {
     parseDomainToIR(input).optimize.toSHDomain
   }
   
@@ -65,13 +81,15 @@ trait PlanningLanguageParser {
   def parseDomainFromStream(is: InputStream): Domain = parseDomainFromInputStream(is)
   
   /**
-   * Parse a problem specification from a string
+   * Parse a problem specification from a string.
+   *
+   * Like domain parsing, this uses the language's native parser so that string
+   * and file ingestion agree byte for byte.
+   *
    * @param input Problem specification as string
    * @return Problem object
    */
-  def parseProblemFromString(input: String): Problem = {
-    parseProblemToIR(input).toSHProblem
-  }
+  def parseProblemFromString(input: String): Problem
   
   /**
    * Parse a problem specification from a file

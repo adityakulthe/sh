@@ -48,10 +48,10 @@ class OptimizationValidationTest extends AnyFunSuite {
       
       // The domain has 4 methods for "open-door" task:
       // 1. use-key (viable)
-      // 2. impossible-method (contradictory precondition)
-      // 3. impossible-predicate-method (impossible predicate)
-      // 4. contradictory-state (contradictory state)
-      // Pullup should remove the 3 dead branches
+      // 2. impossible-contradiction (proven contradiction)
+      // 3. impossible-missing-pred (undeclared atom: unknown, preserved)
+      // 4. contradictory-state (proven contradiction)
+      // Pullup removes only the two proven contradictions.
       
       val removedMethods = originalMethodCount - optimizedMethodCount
       println(s"Dead branches removed: $removedMethods")
@@ -138,18 +138,20 @@ class OptimizationValidationTest extends AnyFunSuite {
         println(s"  - Task '$taskName' → Method '${refinement.methodName}' (${refinement.reason}, confidence: ${refinement.confidence})")
       }
       
-      // The domain has "achieve-goal" task with 3 methods
-      // After Pullup removes 2 dead branches, it should have only 1 method
-      
-      // Verify that Pullup successfully reduced the search space
+      // The domain has "achieve-goal" task with 3 methods.
+      // Pullup removes only the *proven* contradiction (`contradictory-way`);
+      // `impossible-way` mentions an undeclared predicate (`never-true`), which
+      // is unknown rather than false and must be preserved.
+
+      // Verify that Pullup removed exactly the contradiction
       val achieveGoalTask = afterPullup.tasks.find(_.name == "achieve-goal")
       
-      assert(achieveGoalTask.isDefined && achieveGoalTask.get.methods.size == 1,
-        s"achieve-goal should have 1 method after Pullup removes dead branches, but has ${achieveGoalTask.map(_.methods.size).getOrElse(0)}")
+      assert(achieveGoalTask.isDefined && achieveGoalTask.get.methods.map(_.name) == List("only-viable-way", "impossible-way"),
+        s"achieve-goal should keep the viable and unknown-atom methods, but has ${achieveGoalTask.map(_.methods.map(_.name)).getOrElse(Nil)}")
       
-      println(s"✓ Pullup successfully reduced achieve-goal from 3 methods to 1")
-      println(s"  Remaining method: ${achieveGoalTask.get.methods.head.name}")
-      println(s"  This demonstrates that dead branch removal creates inevitable refinements")
+      println("✓ Pullup removed the contradictory method and preserved the unknown-atom method")
+      println(s"  Remaining methods: ${achieveGoalTask.get.methods.map(_.name).mkString(", ")}")
+      println("  This demonstrates conservative dead-branch removal")
       
       // Note: Look-ahead detection of inevitable refinements needs refinement
       // The infrastructure is in place, but the isDefinitelyUnsatisfiable() logic
