@@ -10,6 +10,7 @@ SH is a software system designed to solve complex planning problems in various d
 - **HTN Optimization Framework**: 9-stage optimization pipeline for enhanced planning efficiency
 - **Service-Oriented**: Available as a library or web service
 - **Resource-Efficient**: Optimized plan generation with on-the-fly variable binding
+- **Concurrency-Safe Core**: Non-mutating state reads, reentrant plan generation, and per-run statistics
 - **Comprehensive Domain Library**: 8 benchmark domains with examples in all three languages
 - **Validated Optimizations**: Proven 75% dead branch removal and 37.5% search space reduction
 
@@ -105,7 +106,7 @@ sbt compile
 
 3. Run tests:
 ```bash
-sbt test
+sbt -batch test
 ```
 
 ### Usage
@@ -279,6 +280,15 @@ See [`PARSER_ARCHITECTURE.md`](PARSER_ARCHITECTURE.md) for detailed architecture
 - **Planner**: [`src/main/scala/org/planx/sh/solving/`](src/main/scala/org/planx/sh/solving/)
 - **Services**: [`src/main/scala/org/planx/sh/services/`](src/main/scala/org/planx/sh/services/)
 
+## Concurrency and State Semantics
+
+`State`, `Operator`, and `PlanGeneration` are safe to use from concurrent planning runs, and the
+guarantees are pinned by tests rather than by convention:
+
+- **Non-mutating reads.** [`State`](src/main/scala/org/planx/sh/solving/State.scala) `size`, `getBindings`, `evaluate`, and `contains` look up containers without installing them, so a read of an absent predicate cannot mutate `atoms` and race with concurrent readers or writers. Writes (`add`, `remove`, `update`) stay single-owner: `PlanGeneration` clones the state before searching.
+- **Precondition-grounded effects.** [`Operator`](src/main/scala/org/planx/sh/problem/Operator.scala) instantiates its effects with the binding that satisfied the precondition, which extends the parameter binding. Effects may therefore reference variables that only the precondition binds. `apply` returns a fresh instance whose `execute` records each applied effect in a journal, so `undo` replays it in reverse and touches only atoms that were actually added or removed. `NumericAssignment.evaluate` returns `(name, arguments, value)` instead of writing shared mutable fields.
+- **Reentrant planning.** [`PlanGeneration`](src/main/scala/org/planx/sh/solving/PlanGeneration.scala) allocates the plan buffer inside `process` and returns a snapshot, so repeated or concurrent calls on one instance never observe each other's plans. `Statistics` is a per-instance class: read counters from `planGeneration.statistics`.
+
 ## HTN Optimization Framework
 
 SH includes a comprehensive 9-stage optimization pipeline that significantly improves planning efficiency:
@@ -352,7 +362,7 @@ Contributions are welcome! Please follow these guidelines:
 2. Create a feature branch
 3. Make your changes with clear commit messages
 4. Add tests for new functionality
-5. Ensure all tests pass: `sbt test`
+5. Ensure all tests pass: `sbt -batch test`
 6. Submit a pull request
 
 ### Adding a New Planning Language
@@ -373,18 +383,22 @@ See [`fetch_instructions`](fetch_instructions) tool for detailed instructions.
 ### Running Tests
 
 ```bash
-# Run all tests
-sbt test
+# Run all tests (non-interactive, CI-safe)
+sbt -batch test
 
 # Run optimization tests only
-sbt "testOnly org.planx.sh.optimization.*"
+sbt -batch "testOnly org.planx.sh.optimization.*"
 
 # Run specific test suite
-sbt "testOnly org.planx.sh.optimization.OptimizationValidationTest"
+sbt -batch "testOnly org.planx.sh.optimization.OptimizationValidationTest"
 ```
 
 ### Test Coverage
 
+93 tests in 16 suites, all passing.
+
+- **Concurrency and state**: `StateConcurrentReadTest`, `PlanGenerationReentrancyTest`, `OperatorEffectBindingTest`
+- **Regression suites**: `StateRegressionTest`, `FunExpressionRegressionTest`, `PlanGenerationRegressionTest`, `Wave3OptimizationRegressionTest`, `Wave4RegressionTest`, `Wave5RegressionTest`
 - **Validation Tests**: 6/6 passing (100%) - Synthetic domains with measurable metrics
 - **Real-world Tests**: 13/17 passing (76%) - Production domains
 - **Unit Tests**: Full coverage of optimization components
@@ -440,6 +454,6 @@ For questions, issues, or contributions, please open an issue on GitHub or conta
 
 ---
 
-**Version:** 2.1.0
-**Last Updated:** May 2026
-**Status:** Active Development - Optimization Framework Validated
+**Version:** 2.2.0
+**Last Updated:** December 2026
+**Status:** Active Development - Optimization Framework Validated, Concurrency-Safe Solver Core
